@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zoetra</title>
-<meta name="claude:search" content="A working phone app for running a hair salon, shown with a made-up salon. Book clients by day, week or month, see gaps, keep client history and colour formulas, sell products from a basket, take full or part payments and make PDF invoices. Extra money becomes client credit or a staff tip. The business side sets income against expenses per account, with supplier invoices, a cash-up, stocktake, wholesale customers and a bookkeeper summary. Pale green pages. Also known as a salon diary or point of sale.">
+<meta name="claude:search" content="A working phone app for running a hair salon, shown with a made-up salon. Book clients by day, week or month, see gaps, keep client history and colour formulas, sell products from a basket, take full or part payments and make PDF invoices. Extra money becomes client credit or a staff tip. Staff see only their own work, never the owner's money. The business side sets income against expenses per account, with supplier invoices, a cash-up, stocktake, wholesale customers and a bookkeeper summary. Pale green pages. Also known as a salon diary or point of sale.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -94,7 +94,7 @@ dialog::backdrop{background:#0b1a1399}
 .sum{font:800 26px/1 var(--h)}.big{font:800 38px/1 var(--h)}
 .note{background:var(--soft);color:#5E1B0A;border-radius:16px;padding:12px 14px;font-size:15px;font-weight:600}
 .rm{color:var(--warn);font-weight:700;min-height:44px;padding:0 6px}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.stats div{background:var(--bg);border-radius:16px;padding:12px}.stats b{display:block;font:800 19px/1.15 var(--h)}.stats small{font-size:13px;color:var(--mut)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px}.stats div{background:var(--bg);border-radius:16px;padding:12px}.stats b{display:block;font:800 19px/1.15 var(--h)}.stats small{font-size:13px;color:var(--mut)}
 .inv{border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}.inv .hd{display:flex;gap:12px;align-items:center;border-bottom:4px solid var(--main);padding-bottom:12px;margin-bottom:6px}
 table{width:100%;border-collapse:collapse;font-size:15px;margin-top:8px}th{font-size:13px;color:var(--mut);font-weight:600}th,td{padding:9px 0 9px 8px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left;padding-left:0;white-space:normal}thead th{border-top:0}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{background:#fff;border-radius:22px;padding:16px;text-align:left;min-height:92px;display:grid;align-content:space-between;gap:8px}.tile b{font:700 18px/1.15 var(--h)}small.w,.item small.w{color:var(--warn);font-weight:700}.tile small{font-size:14px;color:var(--mut)}
@@ -232,7 +232,7 @@ const P = id => db.products.find(p => p.id === id);
 const V = id => db.visits.find(v => v.id === id);
 const isBk = v => v.start != null;
 const shut = d => db.salon.shut.includes(D(d).getDay()) || db.salon.shutDates.includes(d.slice(5));
-const on = d => db.visits.filter(v => v.date === d && isBk(v) && (!who || v.stylist === who)).sort((a, b) => a.start - b.start);
+const on = d => db.visits.filter(v => v.date === d && isBk(v) && sees(v) && (!who || v.stylist === who)).sort((a, b) => a.start - b.start);
 const svcTxt = v => v.services.map(s => s.name).join(', ') || v.items.map(i => i.name).join(', ');
 /* free time of 30 minutes or more; today only counts from now */
 function gaps(d) {
@@ -243,19 +243,19 @@ function gaps(d) {
   if (db.salon.close - at >= 30) g.push([at, db.salon.close]);
   return g;
 }
-const nextV = () => on(today()).find(v => v.start + v.mins > nowM() && owes(v) > 0);
+const nextV = () => on(today()).find(v => mine(v) && v.start + v.mins > nowM() && owes(v) > 0);
 const lastF = (cid, but) => db.visits.filter(v => v.client === cid && v.formula && v.id !== but && v.date <= today()).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start)[0];
 const press = (b, k) => `aria-pressed="${b === k}"`;
-const tag = v => owes(v) <= 0 ? '<span class="tag">Paid</span>' : paid(v) > 0 ? `<span class="tag owe">Owes ${R(owes(v))}</span>` : v.date < today() || (v.date === today() && (!isBk(v) || v.start + v.mins <= nowM())) ? '<span class="tag owe">Not paid</span>' : '<span class="tag">Booked</span>';
+const tag = v => !mine(v) ? '' : owes(v) <= 0 ? '<span class="tag">Paid</span>' : paid(v) > 0 ? `<span class="tag owe">Owes ${R(owes(v))}</span>` : v.date < today() || (v.date === today() && (!isBk(v) || v.start + v.mins <= nowM())) ? '<span class="tag owe">Not paid</span>' : '<span class="tag">Booked</span>';
 
 /* ---------- screens ---------- */
-const whoChips = () => db.salon.stylists.length > 1 ? `<div class="chips">${['', ...db.salon.stylists].map(s => `<button class="chip" data-who="${esc(s)}" ${press(who, s)}>${esc(s || 'Everyone')}</button>`).join('')}</div>` : '';
+const whoChips = () => db.salon.stylists.length > 1 && (!me || may(me).all) ? `<div class="chips">${['', ...db.salon.stylists].map(s => `<button class="chip" data-who="${esc(s)}" ${press(who, s)}>${esc(s || 'Everyone')}</button>`).join('')}</div>` : '';
 function vToday() {
   const seg = `<div class="seg">${[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, n]) => `<button data-sub="${k}" ${press(sub, k)}>${n}</button>`).join('')}</div>`;
   const head = (t, s) => `<div class="row"><div><h1>${t}</h1><p class="mut">${s}</p></div><div style="display:flex;gap:8px"><button class="round" data-move="-1" aria-label="Back">‹</button><button class="round" data-move="1" aria-label="Forward">›</button></div></div>${seg}`;
   if (sub === 'week') return vWeek(head);
   if (sub === 'month') return vMonth(head);
-  const vs = on(day), n = day === today() ? nextV() : null, sales = db.visits.filter(v => v.date === day && !isBk(v) && !v.trade);
+  const vs = on(day), n = day === today() ? nextV() : null, sales = db.visits.filter(v => v.date === day && !isBk(v) && !v.trade && mine(v));
   const rows = [...vs.filter(v => v !== n).map(v => [v.start, `<button class="item" data-visit="${v.id}"><span class="t">${hm(v.start)}</span><span><b>${esc(C(v.client).name)}</b><small>${esc(svcTxt(v))}, ${esc(v.stylist)}${crTag(v.client)}</small></span>${tag(v)}</button>`]),
     ...gaps(day).map(([a, b]) => [a, `<button class="item gap" data-gap="${day}|${a}"><span class="t">${hm(a)}</span><span><b>Open</b><small>${dur(b - a)} free</small></span><span class="tag go">Book</span></button>`])].sort((a, b) => a[0] - b[0]).map(x => x[1]).join('')
     + sales.map(v => `<button class="item" data-visit="${v.id}"><span class="t">Sale</span><span><b>${esc(C(v.client).name)}</b><small>${esc(svcTxt(v))}</small></span>${tag(v)}</button>`).join('');
@@ -278,7 +278,7 @@ function vWeek(head) {
     const vs = on(d), g = gaps(d); nb += vs.length; ng += g.length;
     const ends = [], L = vs.map(v => { let l = ends.findIndex(e => e <= v.start); if (l < 0) l = ends.length; ends[l] = v.start + v.mins; return l; });
     const blocks = vs.map((v, i) => { const clash = vs.some(o => o !== v && o.start < v.start + v.mins && v.start < o.start + o.mins), w = clash ? 100 / Math.max(2, ends.length) : 100;
-      return `<button class="blk${clash ? ' slim' : ''}${v === nx ? ' nx' : owes(v) > 0 && (d < today() || (d === today() && v.start + v.mins <= nowM())) ? ' ow' : ''}" data-visit="${v.id}" style="top:${y(v.start) + 1}px;height:${v.mins / 60 * h - 3}px;left:calc(${clash ? L[i] * w : 0}% + 2px);width:calc(${w}% - 4px)" aria-label="${esc(C(v.client).name)}, ${hm(v.start)}">${esc(C(v.client).name.split(' ')[0])}</button>`; }).join('');
+      return `<button class="blk${clash ? ' slim' : ''}${v === nx ? ' nx' : mine(v) && owes(v) > 0 && (d < today() || (d === today() && v.start + v.mins <= nowM())) ? ' ow' : ''}" data-visit="${v.id}" style="top:${y(v.start) + 1}px;height:${v.mins / 60 * h - 3}px;left:calc(${clash ? L[i] * w : 0}% + 2px);width:calc(${w}% - 4px)" aria-label="${esc(C(v.client).name)}, ${hm(v.start)}">${esc(C(v.client).name.split(' ')[0])}</button>`; }).join('');
     const free = g.map(([a, b]) => `<button class="blk free" data-gap="${d}|${a}" style="top:${y(a) + 1}px;height:${y(b) - y(a) - 3}px;left:2px;right:2px" aria-label="Open from ${hm(a)} to ${hm(b)}">Open</button>`).join('');
     return `<div class="wd${d === today() ? ' today' : ''}${shut(d) ? ' shut' : ''}"><button class="top" data-day="${d}">${fmt(d, { weekday: 'short' })}<b>${D(d).getDate()}</b></button><div class="lane" style="height:${H}px">${blocks}${free}${shut(d) && !vs.length ? '<span class="shutt">Closed</span>' : ''}</div></div>`;
   }).join('');
@@ -293,10 +293,10 @@ function vMonth(head) {
 }
 const cStats = id => { const v = db.visits.filter(x => x.client === id && x.date <= today()).sort((a, b) => b.date.localeCompare(a.date) || (b.start || 0) - (a.start || 0)); return { v, spent: v.reduce((a, x) => a + paid(x), 0), owe: v.reduce((a, x) => a + owes(x), 0) }; };
 function clientRows() {
-  const k = cq.trim().toLowerCase(), l = people().filter(c => !k || c.name.toLowerCase().includes(k) || c.phone.replace(/\s/g, '').includes(k.replace(/\s/g, ''))).sort((a, b) => a.name.localeCompare(b.name));
-  return l.map(c => { const s = cStats(c.id), last = s.v.find(isBk); return `<button class="item" data-client="${c.id}" style="grid-template-columns:minmax(0,1fr) auto"><span><b>${esc(c.name)}</b><small>${last ? 'Last visit ' + dShort(last.date) + ', ' + esc(svcTxt(last)) : 'No visits yet'}</small></span>${s.v.some(late) ? '<span class="tag owe">Owes</span>' : ''}</button>`; }).join('') || '<p class="mut" style="padding:18px 0;text-align:center">No client with that name or number.</p>';
+  const k = cq.trim().toLowerCase(), l = people().filter(c => !k || c.name.toLowerCase().includes(k) || (phones() && c.phone.replace(/\s/g, '').includes(k.replace(/\s/g, '')))).sort((a, b) => a.name.localeCompare(b.name));
+  return l.map(c => { const s = cStats(c.id), last = s.v.find(isBk); return `<button class="item" data-client="${c.id}" style="grid-template-columns:minmax(0,1fr) auto"><span><b>${esc(c.name)}</b><small>${last ? 'Last visit ' + dShort(last.date) + ', ' + esc(svcTxt(last)) : 'No visits yet'}</small></span>${s.v.some(v => late(v) && mine(v)) ? '<span class="tag owe">Owes</span>' : ''}</button>`; }).join('') || '<p class="mut" style="padding:18px 0;text-align:center">No client with that name or number.</p>';
 }
-const vClients = () => `<div class="row"><h1>Clients</h1><button class="btn" data-newclient="1">New client</button></div><input id="cq" type="search" placeholder="Search name or number" aria-label="Search clients" value="${esc(cq)}"><section class="card list" id="clist">${clientRows()}</section>`;
+const vClients = () => `<div class="row"><h1>Clients</h1><button class="btn" data-newclient="1">New client</button></div><input id="cq" type="search" placeholder="${phones() ? 'Search name or number' : 'Search name'}" aria-label="Search clients" value="${esc(cq)}"><section class="card list" id="clist">${clientRows()}</section>`;
 function prodRows() {
   const k = q.trim().toLowerCase(), l = db.products.filter(p => k ? p.name.toLowerCase().includes(k) : cat === 'Favourites' ? p.fav : p.cat === cat);
   return l.map(p => { const n = basket[p.id] || 0, left = p.stock - n; return `<div class="prod"><span><b>${esc(p.name)}</b><small class="${left < 4 ? 'low' : ''}">${left} on the shelf${isTrade() && p.dealQ ? `, ${R(p.dealP)} from ${p.dealQ}` : ''}</small></span><span class="p">${R(priceOf(p, n))}</span>${n ? `<span class="step"><button data-dec="${p.id}" aria-label="One less ${esc(p.name)}">−</button><b>${n}</b><button data-inc="${p.id}" aria-label="One more ${esc(p.name)}">+</button></span>` : `<button class="btn line" data-inc="${p.id}">Add</button>`}</div>`; }).join('') || '<p class="mut" style="padding:18px 0;text-align:center">No product with that name.</p>';
@@ -310,9 +310,11 @@ const bGoods = () => r2(Object.entries(basket).reduce((a, [id, n]) => a + priceO
 const feeNow = () => deliver && bGoods() < db.salon.freeOver ? db.salon.delivery : 0;
 const bSum = () => r2(bGoods() + feeNow());
 function render() {
+  if (me) pg = '';
   document.documentElement.style.setProperty('--main', db.salon.colour);
-  $('app').innerHTML = (tab === 'today' || (tab === 'more' && !pg) ? masthead() : '') + { today: vToday, clients: vClients, sell: vSell, more: vBiz }[tab]() + (tab === 'more' && !pg ? byZ : '');
+  $('app').innerHTML = (tab === 'today' || (tab === 'more' && !pg) ? masthead() : '') + { today: vToday, clients: vClients, sell: vSell, more: me ? vMine : vBiz }[tab]() + (tab === 'more' && !pg ? byZ : '');
   document.querySelectorAll('#bar [data-tab]').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  document.querySelector('#bar [data-tab=more]').textContent = me ? 'My work' : 'Business';
   bar(); track();
 }
 function bar() {
@@ -328,7 +330,7 @@ const byZ = `<div class="byz"><span>Salon app by</span><div style="display: flex
 
 /* ---------- sheets ---------- */
 const top_ = t => `<div class="row"><h2>${t}</h2><button class="x" data-close="1" aria-label="Close">×</button></div>`;
-function open(s) { sheet = s; $('sh').innerHTML = SH[s.k](s); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; track(); }
+function open(s) { if (!canOpen(s)) return toast('Only the owner can open that'); sheet = s; $('sh').innerHTML = SH[s.k](s); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; track(); }
 function close() { document.body.append($('toast')); $('sheet').close(); }
 $('sheet').addEventListener('close', () => { if ($('sheet').open) return; sheet = null; render(); });
 $('sheet').addEventListener('cancel', e => { e.preventDefault(); stepBack(); });
@@ -337,31 +339,31 @@ const lines = (v, ed) => v.services.map(s => `<div class="ln"><span>${esc(s.name
 const SH = {
   book(s) {
     const v = s.id ? V(s.id) : null;
-    s.f = s.f || (v ? { name: C(v.client).name, date: v.date, time: hm(v.start).padStart(5, '0'), mins: v.mins, stylist: v.stylist, svc: v.services.map(x => x.name), price: v.services.reduce((a, x) => a + x.price, 0), note: v.note } : { name: s.name || '', date: s.date || (day >= today() && !shut(day) ? day : today()), time: hm(s.start ?? Math.min(db.salon.close - 30, Math.max(db.salon.open, Math.ceil(nowM() / 15) * 15))).padStart(5, '0'), mins: 60, stylist: who || db.salon.stylists[0], svc: [], price: 0, note: '' });
+    s.f = s.f || (v ? { name: C(v.client).name, date: v.date, time: hm(v.start).padStart(5, '0'), mins: v.mins, stylist: v.stylist, svc: v.services.map(x => x.name), price: v.services.reduce((a, x) => a + x.price, 0), note: v.note } : { name: s.name || '', date: s.date || (day >= today() && !shut(day) ? day : today()), time: hm(s.start ?? Math.min(db.salon.close - 30, Math.max(db.salon.open, Math.ceil(nowM() / 15) * 15))).padStart(5, '0'), mins: 60, stylist: who || (db.salon.stylists.includes(me) ? me : db.salon.stylists[0]), svc: [], price: 0, note: '' });
     const f = s.f;
     return `${top_(v ? 'Change booking' : 'New booking')}<label for="bN">Client</label><input id="bN" list="names" autocomplete="off" value="${esc(f.name)}" placeholder="Name and surname"><datalist id="names">${people().map(c => `<option value="${esc(c.name)}">`).join('')}</datalist><p class="mut" id="bInfo" style="margin-top:6px"></p>
     <label>Services</label><div class="chips">${db.services.map(x => `<button class="chip" data-svc="${esc(x.name)}" aria-pressed="${f.svc.includes(x.name)}">${esc(x.name)} ${R(x.price)}</button>`).join('')}</div>
     <div class="two"><div><label for="bD">Day</label><input id="bD" type="date" value="${f.date}"></div><div><label for="bT">Time</label><input id="bT" type="time" step="900" value="${f.time}"></div><div><label for="bM">Minutes</label><input id="bM" inputmode="numeric" value="${f.mins}"></div><div><label for="bP">Price (R)</label><input id="bP" inputmode="decimal" value="${String(f.price).replace('.', ',')}"></div></div>
-    ${db.salon.stylists.length > 1 ? `<label>Stylist</label><div class="chips">${db.salon.stylists.map(x => `<button class="chip" data-sty="${esc(x)}" ${press(f.stylist, x)}>${esc(x)}</button>`).join('')}</div>` : ''}
+    ${db.salon.stylists.length > 1 && (!me || may(me).all) ? `<label>Stylist</label><div class="chips">${db.salon.stylists.map(x => `<button class="chip" data-sty="${esc(x)}" ${press(f.stylist, x)}>${esc(x)}</button>`).join('')}</div>` : ''}
     <label for="bO">Note</label><input id="bO" value="${esc(f.note)}" placeholder="Bring a photo, running late">
     <div id="bWarn" class="note" style="margin-top:14px" ${s.warn ? '' : 'hidden'}>${esc(s.warn || '')}</div><button class="btn hot wide" style="margin-top:16px" data-savebook="1">${s.warn ? 'Save anyway' : v ? 'Save changes' : 'Save booking'}</button>`;
   },
   visit(s) {
-    const v = V(s.id), c = C(v.client), o = owes(v), f = lastF(v.client, v.id);
+    const v = V(s.id); if (!mine(v)) return lightVisit(v); const c = C(v.client), o = owes(v), f = lastF(v.client, v.id);
     return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 14px">${esc(dLong(v.date))}${isBk(v) ? `, ${hm(v.start)} with ${esc(v.stylist)}, ${dur(v.mins)}` : ''}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}${v.note ? `<p class="mut" style="margin-bottom:10px">Note: ${esc(v.note)}</p>` : ''}
     ${lines(v, 1)}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(tot(v))}</span></div>
-    ${v.pays.map((p, i) => `<div class="ln" style="align-items:center"><span>${p.how === 'Credit' ? 'Credit used' : esc(p.how)}, ${dShort(p.date)} <button class="rm" data-unpay="${i}">Remove</button></span><span>${R(p.amt)}</span></div>`).join('')}
-    ${db.credits.filter(x => x.visit === v.id).map(x => `<div class="ln" style="align-items:center;color:#14622f"><span>${x.amt < 0 ? 'Credit paid back' : 'Kept as credit'}, ${esc(x.how)}, ${dShort(x.date)} ${x.amt > 0 ? `<button class="rm" data-rmcredit="${x.id}">Remove</button>` : ''}</span><span>${R(x.amt)}</span></div>`).join('')}${db.tips.filter(t => t.visit === v.id).map(t => `<div class="ln" style="align-items:center"><span>Tip for ${esc(t.who === 'Shared' ? 'the team' : t.who)}, ${esc(t.how)} ${t.out ? '<span class="mut">handed over</span>' : `<button class="rm" data-rmtip="${t.id}">Remove</button>`}</span><span>${R(t.amt)}</span></div>`).join('')}
+    ${v.pays.map((p, i) => `<div class="ln" style="align-items:center"><span>${p.how === 'Credit' ? 'Credit used' : esc(p.how)}, ${dShort(p.date)} ${me ? '' : `<button class="rm" data-unpay="${i}">Remove</button>`}</span><span>${R(p.amt)}</span></div>`).join('')}
+    ${db.credits.filter(x => x.visit === v.id).map(x => `<div class="ln" style="align-items:center;color:#14622f"><span>${x.amt < 0 ? 'Credit paid back' : 'Kept as credit'}, ${esc(x.how)}, ${dShort(x.date)} ${x.amt > 0 && !me ? `<button class="rm" data-rmcredit="${x.id}">Remove</button>` : ''}</span><span>${R(x.amt)}</span></div>`).join('')}${db.tips.filter(t => t.visit === v.id).map(t => `<div class="ln" style="align-items:center"><span>Tip for ${esc(t.who === 'Shared' ? 'the team' : t.who)}, ${esc(t.how)} ${t.out ? '<span class="mut">handed over</span>' : me ? '' : `<button class="rm" data-rmtip="${t.id}">Remove</button>`}</span><span>${R(t.amt)}</span></div>`).join('')}
     ${o > 0 ? `<div class="ln"><span><b>Still to pay</b></span><span style="color:var(--warn)">${R(o)}</span></div>${payBtns(o, v.id)}` : tot(v) ? '<p class="tag go" style="display:inline-block;margin-top:8px">Fully paid</p>' : ''}
     <div class="two" style="margin-top:14px"><button class="btn line" data-sellto="${v.id}">Add products</button><button class="btn line" data-inv="${v.id}">${v.inv ? 'See invoice' : 'Make invoice'}</button></div>${paid(v) ? `<button class="rm" style="color:var(--main);margin-top:8px" data-addextra="${v.id}">Add a tip or extra payment</button>` : ''}
     ${isBk(v) ? `<label for="fm">Formula and what was done</label><textarea id="fm" placeholder="${f ? esc('Last time: ' + f.formula) : 'e.g. 7.1 + 6%, 35 min'}">${esc(v.formula)}</textarea><button class="btn wide" style="margin-top:10px" data-saveform="1">Save formula</button>` : ''}
-    <div class="row" style="margin-top:12px">${isBk(v) ? `<button class="rm" style="color:var(--main)" data-editbook="${v.id}">Change booking</button><button class="rm" style="color:var(--main)" data-client="${v.client}">Client card</button>` : '<span></span>'}<button class="rm" data-del="${v.id}">Delete</button></div>`;
+    <div class="row" style="margin-top:12px">${isBk(v) ? `<button class="rm" style="color:var(--main)" data-editbook="${v.id}">Change booking</button><button class="rm" style="color:var(--main)" data-client="${v.client}">Client card</button>` : '<span></span>'}${me && (paid(v) > 0 || late(v)) ? '' : `<button class="rm" data-del="${v.id}">Delete</button>`}</div>`;
   },
   client(s) {
     if (C(s.id).trade) { const c = C(s.id), x = cStats(s.id); return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 12px">${esc([c.phone, c.address].filter(Boolean).join(' · ') || 'No details yet')}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}${x.owe ? `<div class="ln" style="align-items:center"><span>Owes you</span><span class="sum" style="color:var(--warn)">${R(x.owe)}</span></div>` : ''}${x.owe ? '<p class="note">A new order and invoice can start once this is paid.</p>' : ''}${crBox(c)}<div class="two" style="margin:14px 0">${x.owe ? `<button class="btn hot" data-shoppay="${c.id}">Take payment</button>` : `<button class="btn hot" data-neworder="${c.id}">New order</button>`}<button class="btn line" data-editclient="${c.id}">Edit details</button></div><h3>Orders</h3>${x.v.map((v, i) => `<button class="ln" style="width:100%;text-align:left" data-visit="${v.id}"><span><b>Order ${x.v.length - i}</b>, ${dShort(v.date)}<small class="mut" style="display:block">${v.items.filter(k => !k.fee).reduce((a, k) => a + k.qty, 0)} items, ${R(tot(v))}</small></span>${tag(v)}</button>`).join('') || '<p class="mut">No orders yet.</p>'}`; }
     const c = C(s.id), x = cStats(s.id), bk = x.v.filter(isBk), coming = db.visits.filter(v => v.client === s.id && v.date > today()).sort((a, b) => a.date.localeCompare(b.date))[0];
-    return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 12px">${esc(c.phone || 'No number yet')}${c.birthday ? ' · Birthday ' + dShort('2024-' + c.birthday) : ''}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}
-    ${crBox(c)}<div class="stats"><div><b>${bk.length}</b><small>visits</small></div><div><b>${show ? R(x.spent) : 'Hidden'}</b><small>spent</small></div><div><b>${bk[0] ? dShort(bk[0].date) : '–'}</b><small>last visit</small></div></div>
+    return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 12px">${esc(phones() ? c.phone || 'No number yet' : 'Regular client')}${c.birthday ? ' · Birthday ' + dShort('2024-' + c.birthday) : ''}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}
+    ${crBox(c)}<div class="stats"><div><b>${bk.length}</b><small>visits</small></div>${me ? '' : `<div><b>${show ? R(x.spent) : 'Hidden'}</b><small>spent</small></div>`}<div><b>${bk[0] ? dShort(bk[0].date) : '–'}</b><small>last visit</small></div></div>
     ${coming ? `<p style="margin-top:12px">Next booking: <b>${esc(dLong(coming.date))}, ${hm(coming.start)}</b></p>` : ''}
     <div class="two" style="margin:14px 0"><button class="btn hot" data-bookfor="${c.id}">Book again</button><button class="btn line" data-editclient="${c.id}">Edit details</button></div><h3>History</h3>
     ${x.v.map(v => `<button class="ln" style="width:100%;text-align:left" data-visit="${v.id}"><span><b>${dShort(v.date)}</b> ${esc(svcTxt(v))}${v.formula ? `<small class="mut" style="display:block">${esc(v.formula)}</small>` : ''}</span>${tag(v)}</button>`).join('') || '<p class="mut">No visits yet.</p>'}`;
@@ -369,11 +371,11 @@ const SH = {
   cform(s) {
     const c = s.id ? C(s.id) : { name: '', phone: '', birthday: '', note: '' }, [m, d] = (c.birthday || '-').split('-'), tr = c.trade || s.trade;
     if (tr) return `${top_(s.id ? 'Edit salon' : 'New salon')}<label for="cN">Salon name</label><input id="cN" value="${esc(c.name)}" autocomplete="off"><label for="cP">Phone</label><input id="cP" inputmode="tel" value="${esc(c.phone)}" autocomplete="off"><label for="cA">Delivery address</label><input id="cA" value="${esc(c.address || '')}" autocomplete="off"><label for="cO">Notes</label><textarea id="cO">${esc(c.note)}</textarea><button class="btn hot wide" style="margin-top:16px" data-saveclient="1">Save salon</button>`;
-    return `${top_(s.id ? 'Edit client' : 'New client')}<label for="cN">Name and surname</label><input id="cN" value="${esc(c.name)}" autocomplete="off"><label for="cP">Phone</label><input id="cP" inputmode="tel" value="${esc(c.phone)}" autocomplete="off"><div class="two"><div><label for="cD">Birthday, day</label><select id="cD"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option ${+d === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></div><div><label for="cM">Month</label><select id="cM"><option value="">Month</option>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${+m === i + 1 ? 'selected' : ''}>${fmt('2024-' + p2(i + 1) + '-01', { month: 'long' })}</option>`).join('')}</select></div></div><label for="cO">Allergies and preferences</label><textarea id="cO">${esc(c.note)}</textarea><button class="btn hot wide" style="margin-top:16px" data-saveclient="1">Save client</button>`;
+    return `${top_(s.id ? 'Edit client' : 'New client')}<label for="cN">Name and surname</label><input id="cN" value="${esc(c.name)}" autocomplete="off">${!s.id || phones() ? `<label for="cP">Phone</label><input id="cP" inputmode="tel" value="${esc(c.phone)}" autocomplete="off">` : ''}<div class="two"><div><label for="cD">Birthday, day</label><select id="cD"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option ${+d === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></div><div><label for="cM">Month</label><select id="cM"><option value="">Month</option>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${+m === i + 1 ? 'selected' : ''}>${fmt('2024-' + p2(i + 1) + '-01', { month: 'long' })}</option>`).join('')}</select></div></div><label for="cO">Allergies and preferences</label><textarea id="cO">${esc(c.note)}</textarea><button class="btn hot wide" style="margin-top:16px" data-saveclient="1">Save client</button>`;
   },
   pick() {
-    const l = db.visits.filter(v => v.date === today() && isBk(v)).sort((a, b) => a.start - b.start);
-    return `${top_('Who is buying?')}<div style="margin-top:12px"><button class="ln" style="width:100%" data-for=""><span><b>Walk-in</b></span></button>${l.map(v => `<button class="ln" style="width:100%;text-align:left" data-for="${v.id}"><span><b>${esc(C(v.client).name)}</b>, ${hm(v.start)}</span>${tag(v)}</button>`).join('')}${shops().map(c => `<button class="ln" style="width:100%;text-align:left" data-for="t:${c.id}"><span><b>${esc(c.name)}</b></span><span class="tag go">Trade</span></button>`).join('')}</div>`;
+    const l = db.visits.filter(v => v.date === today() && isBk(v) && mine(v)).sort((a, b) => a.start - b.start);
+    return `${top_('Who is buying?')}<div style="margin-top:12px"><button class="ln" style="width:100%" data-for=""><span><b>Walk-in</b></span></button>${l.map(v => `<button class="ln" style="width:100%;text-align:left" data-for="${v.id}"><span><b>${esc(C(v.client).name)}</b>, ${hm(v.start)}</span>${tag(v)}</button>`).join('')}${(me ? [] : shops()).map(c => `<button class="ln" style="width:100%;text-align:left" data-for="t:${c.id}"><span><b>${esc(c.name)}</b></span><span class="tag go">Trade</span></button>`).join('')}</div>`;
   },
   pay() {
     const v = V(forVisit), o = v ? owes(v) : 0;
@@ -465,7 +467,7 @@ document.addEventListener('click', e => {
   const d = b.dataset, has = k => k in d;
   if (b.id === 'plus') return open({ k: 'book' });
   if (b.id === 'paybar') return tab === 'more' ? open({ k: 'paybills', ids: [...picked] }) : open({ k: 'pay' });
-  if (bizTap(b, d) || tipTap(b, d)) return;
+  if (meTap(b, d) || bizTap(b, d) || tipTap(b, d)) return;
   if (b.id === 'sback') return stepBack(); if (has('close')) return leave();
   if (has('tab')) { drill = ''; tab = d.tab; pg = ''; picked.clear(); setShow(false); mon = today().slice(0, 7); if (tab === 'today') { day = today(); } render(); return scrollTo(0, 0); }
   if (has('sub')) { drill = ''; sub = d.sub; return render(); }
@@ -492,7 +494,7 @@ document.addEventListener('click', e => {
   if (has('svc')) { readBook(); const f = sheet.f, i = f.svc.indexOf(d.svc); if (i < 0) f.svc.push(d.svc); else f.svc.splice(i, 1); const l = f.svc.map(n => db.services.find(s => s.name === n)).filter(Boolean); f.price = l.reduce((a, s) => a + s.price, 0); f.mins = l.reduce((a, s) => a + s.mins, 0) || 60; sheet.warn = ''; b.setAttribute('aria-pressed', i < 0); $('bP').value = f.price; $('bM').value = f.mins; $('bWarn').hidden = true; return; }
   if (has('sty')) { sheet.f.stylist = d.sty; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return; }
   if (has('savebook')) return saveBook();
-  if (has('saveclient')) { const name = $('cN').value.trim(); if (!name) return toast('Type the client’s name'); const twin = db.clients.find(c => c.id !== sheet.id && c.name.toLowerCase() === name.toLowerCase()); if (twin) return toast('There is already a client with that name'); const tr = !!$('cA'), dd = tr ? 0 : +$('cD').value, mm = tr ? 0 : +$('cM').value; if (!dd !== !mm || (dd && dd > new Date(2024, mm, 0).getDate())) return toast('Check the birthday'); let c = sheet.id && C(sheet.id); if (!c) { c = { id: 'c' + uid() }; db.clients.push(c); } Object.assign(c, { name, phone: $('cP').value.trim(), birthday: dd ? p2(mm) + '-' + p2(dd) : '', note: $('cO').value.trim(), ...(tr ? { trade: true, address: $('cA').value.trim() } : {}) }); save(); open({ k: 'client', id: c.id }); return toast('Client saved'); }
+  if (has('saveclient')) { const name = $('cN').value.trim(); if (!name) return toast('Type the client’s name'); const twin = db.clients.find(c => c.id !== sheet.id && c.name.toLowerCase() === name.toLowerCase()); if (twin) return toast('There is already a client with that name'); const tr = !!$('cA'), dd = tr ? 0 : +$('cD').value, mm = tr ? 0 : +$('cM').value; if (!dd !== !mm || (dd && dd > new Date(2024, mm, 0).getDate())) return toast('Check the birthday'); let c = sheet.id && C(sheet.id); if (!c) { c = { id: 'c' + uid() }; db.clients.push(c); } Object.assign(c, { name, phone: $('cP') ? $('cP').value.trim() : c.phone, birthday: dd ? p2(mm) + '-' + p2(dd) : '', note: $('cO').value.trim(), ...(tr ? { trade: true, address: $('cA').value.trim() } : {}) }); save(); open({ k: 'client', id: c.id }); return toast('Client saved'); }
   if (has('inv')) { const v = V(d.inv); if (!v.inv) { v.inv = db.salon.prefix + '-' + String(++db.lastInv).padStart(4, '0'); save(); } return open({ k: 'inv', id: v.id }); }
   if (has('pdf')) return sendPDF(V(d.pdf));
   if (has('nologo')) { saveSetup(); db.salon.logo = ''; save(); const y = scrollY; render(); scrollTo(0, y); return toast('Showing the salon’s initials'); }
@@ -534,11 +536,11 @@ const back = (t, btn) => `<div class="row"><div class="row" style="justify-conte
 const lock = '<section class="card" style="text-align:center;padding:30px 20px"><h2>Money is private</h2><p class="mut" style="margin:8px 0 16px">Figures stay hidden so clients can’t read them over your shoulder. They hide again when you leave this page, or after 3 minutes.</p><button class="btn hot" data-show="1">Show figures</button></section>';
 
 function vBiz() {
-  if (pg) return { money: vMoney, bills: vBills, stock: vStock, trade: vTrade, msgs: vMsgs, setup: vSetup, tips: vTips, credit: vCredit }[pg]();
+  if (pg) return { money: vMoney, bills: vBills, stock: vStock, trade: vTrade, msgs: vMsgs, setup: vSetup, tips: vTips, credit: vCredit, staff: vStaff }[pg]();
   const m = today().slice(0, 7), i = sumBy(moneyIn(inM(m)), x => x.amt), o = sumBy(moneyOut(inM(m)), x => x.amt), ob = openBills(), old = ob.filter(b => age(b) > 30).length, low = db.products.filter(p => p.stock < 4).length, ow = db.visits.filter(late), rem = remDay(), nr = rem ? rem.l.filter(v => !v.sent).length : 0, bd = bdays().filter(c => c.bsent !== today().slice(0, 4)).length, so = sumBy(ow.filter(v => v.trade), owes), tile = (p, t, s, w) => `<button class="tile" data-pg="${p}"><b>${t}</b><small class="${w ? 'w' : ''}">${s}</small></button>`;
   return `<h1>Business</h1><button class="next" data-pg="money" style="text-align:left"><span class="when">${mName(m, { month: 'long' })}, money in less money out</span><span class="big">${show ? R(i - o) : 'R • • •'}</span><span class="row" style="flex-wrap:wrap"><span>In ${show ? R(i) : '• • •'}</span><span>Out ${show ? R(o) : '• • •'}</span><span style="color:#FFB59E;font-weight:700">Open money</span></span></button>
   <div class="two"><button class="btn line" data-exp="1">Add expense</button><button class="btn line" data-bill="1">Supplier invoice</button></div>
-  <div class="tiles">${tile('bills', 'Supplier invoices', ob.length ? `${ob.length} to pay${old ? `, ${old} over 30 days` : ''}` : 'All paid', old)}${tile('stock', 'Stock and prices', low ? `${low} running low` : 'Shelf looks good', low)}${tile('msgs', 'Reminders', `${nr ? nr + ' to send' : 'All sent'}${bd ? `, ${bd} birthday${bd > 1 ? 's' : ''}` : ''}`)}${tile('trade', 'Wholesale', shops().length ? `${shops().length} salon${shops().length > 1 ? 's' : ''}${so ? ', money owed' : ''}` : 'Sell to other salons', so)}${tile('tips', 'Tips', tipsOpen().length ? `${R(tipSum(tipsOpen()))} to hand out` : 'All handed out')}${tile('credit', 'Client credit', held().length ? `${R(held().reduce((a, x) => a + x[1], 0))} held` : 'None now')}${tile('setup', 'Your salon', 'Name, colours, accounts')}<button class="tile" data-cash="1"><b>Cash-up</b><small>${db.cashups[today()] ? 'Done today' : 'Count the till'}</small></button></div>
+  <div class="tiles">${tile('bills', 'Supplier invoices', ob.length ? `${ob.length} to pay${old ? `, ${old} over 30 days` : ''}` : 'All paid', old)}${tile('stock', 'Stock and prices', low ? `${low} running low` : 'Shelf looks good', low)}${tile('msgs', 'Reminders', `${nr ? nr + ' to send' : 'All sent'}${bd ? `, ${bd} birthday${bd > 1 ? 's' : ''}` : ''}`)}${tile('trade', 'Wholesale', shops().length ? `${shops().length} salon${shops().length > 1 ? 's' : ''}${so ? ', money owed' : ''}` : 'Sell to other salons', so)}${tile('tips', 'Tips', tipsOpen().length ? `${R(tipSum(tipsOpen()))} to hand out` : 'All handed out')}${tile('credit', 'Client credit', held().length ? `${R(held().reduce((a, x) => a + x[1], 0))} held` : 'None now')}${tile('staff', 'Staff', 'Choose what they see')}${tile('setup', 'Your salon', 'Name, colours, accounts')}<button class="tile" data-cash="1"><b>Cash-up</b><small>${db.cashups[today()] ? 'Done today' : 'Count the till'}</small></button></div>
   <section class="card"><h2>Clients who owe</h2>${ow.filter(v => !v.trade).sort((a, b) => a.date.localeCompare(b.date)).map(v => `<button class="ln" style="width:100%;text-align:left" data-visit="${v.id}"><span>${esc(C(v.client).name)}, ${dShort(v.date)}</span><span>${R(owes(v))}</span></button>`).join('') || '<p class="mut" style="margin-top:8px">Everyone is paid up.</p>'}</section>`;
 }
 
@@ -774,7 +776,7 @@ function salonLogo(s) {
   if (/^data:image\//.test(S.logo)) return `<img class="slogo" alt="" src="${esc(S.logo)}" style="height:${s}px;max-width:${s * 2.4}px">`;
   return `<svg class="slogo" aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="var(--main)"/>${S.logo === 'lumen' ? `<path fill="#fff" d="${LUM}"/>` : `<text x="50" y="64" text-anchor="middle" fill="#fff" style="font:800 40px var(--h)">${esc(initials(S.name))}</text>`}</svg>`;
 }
-const masthead = () => `<div class="me">${salonLogo(34)}<b>${esc(db.salon.name)}</b></div>`;
+const masthead = () => `<div class="me">${salonLogo(34)}<b>${esc(db.salon.name)}</b><button class="chip" data-me="1" style="margin-left:auto;background:#fff;flex:none" aria-label="Who is using the app: ${esc(me || 'Owner')}">${esc(me || 'Owner')} ▾</button></div>`;
 /* a picture becomes a small JPEG on white, so it fits on this phone and in the PDF */
 function logoFrom(file) { return new Promise((ok, no) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { const w = im.naturalWidth || 400, h = im.naturalHeight || 400, k = Math.min(1, 480 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok({ src: c.toDataURL('image/jpeg', .9), w: c.width, h: c.height }); }; im.onerror = no; im.src = u; }); }
 document.addEventListener('change', async e => {
@@ -822,7 +824,7 @@ function invoicePDF(v) {
   T(S.vatReg ? 'Tax invoice' : 'Invoice', RT, 66, 22, 1, INK, 'r'); T(v.inv, RT, 84, 11, 1, INK, 'r'); T(fmt(v.date, { day: 'numeric', month: 'long', year: 'numeric' }), RT, 99, 10, 0, GREY, 'r');
   y = Math.max(118, ty + 6); rule(y, S.colour, 3); y += 28;
   T('Invoice to', L, y, 9, 1, GREY); y += 16; pWrap(c.name, 300, 13, 1).forEach(s => { T(s, L, y, 13, 1); y += 15; });
-  if (v.client && c.phone) { T(c.phone, L, y, 10, 0, GREY); y += 13; } if (c.address) pWrap(c.address, 300, 10).forEach(s => { T(s, L, y, 10, 0, GREY); y += 13; });
+  if (v.client && c.phone && phones()) { T(c.phone, L, y, 10, 0, GREY); y += 13; } if (c.address) pWrap(c.address, 300, 10).forEach(s => { T(s, L, y, 10, 0, GREY); y += 13; });
   y += 14; head();
   const row = (name, q, price) => { const nm = pWrap(name, 290, 10.5), h = 12 + nm.length * 13; if (y + h > END) { more(1e6); head(); } nm.forEach((s, i) => T(s, L + 10, y + 16 + i * 13, 10.5)); T(String(q), 392, y + 16, 10.5, 0, INK, 'r'); T(R(price), 466, y + 16, 10.5, 0, INK, 'r'); T(R(q * price), RT - 10, y + 16, 10.5, 0, INK, 'r'); y += h; rule(y); };
   v.services.forEach(s => row(s.name, 1, s.price)); v.items.forEach(i => row(i.name, i.qty, i.price));
@@ -900,11 +902,11 @@ function putExtra(v, what, who_, amt, how) {
 /* turn the basket into a sale, or add it to the visit */
 function ringUp() {
   const T = isTrade(), rows = [...Object.entries(basket).map(([pid, n]) => { const p = P(pid); p.stock -= n; return { pid, name: p.name, qty: n, price: priceOf(p, n), acc: p.acc, cost: p.cost }; }), ...quick.map(x => ({ pid: '', name: x.name, qty: 1, price: x.price, acc: x.acc, cost: 0 }))], fee = feeNow(); if (fee) rows.push({ pid: '', name: 'Delivery', qty: 1, price: fee, acc: rows[0].acc, cost: 0, fee: 1 });
-  const shop = forVisit.startsWith('t:') ? forVisit.slice(2) : ''; let v = V(forVisit); if (!v) { v = { id: 'v' + uid(), date: today(), start: null, mins: 0, client: shop, ...(T ? { trade: true } : {}), stylist: '', services: [], items: [], pays: [], formula: '', note: '' }; db.visits.push(v); }
+  const shop = forVisit.startsWith('t:') ? forVisit.slice(2) : ''; let v = V(forVisit); if (!v) { v = { id: 'v' + uid(), date: today(), start: null, mins: 0, client: shop, ...(T ? { trade: true } : {}), ...(me ? { by: me } : {}), stylist: '', services: [], items: [], pays: [], formula: '', note: '' }; db.visits.push(v); }
   for (const i of rows) { const e = i.pid && v.items.find(x => x.pid === i.pid && x.price === i.price); if (e) e.qty += i.qty; else v.items.push(i); }
   basket = {}; quick = []; deliver = false; forVisit = ''; return v;
 }
-const crBox = c => { const ev = [...db.credits.filter(x => x.client === c.id).map(x => [x.date, x.amt < 0 ? `Paid back, ${x.how}` : `Paid too much, ${x.how}`, x.amt]), ...db.visits.filter(v => v.client === c.id).flatMap(v => v.pays.filter(p => p.how === 'Credit').map(p => [p.date, 'Used', -p.amt]))].sort((a, b) => a[0].localeCompare(b[0])), b = crBal(c.id); return !ev.length ? '' : `<section class="crbox"><div class="ln" style="align-items:center"><b>Credit</b><span class="sum">${R(b)}</span></div>${ev.map(([d, t, a]) => `<div class="ln"><span>${dShort(d)}: ${esc(t)}</span><span>${a > 0 ? '+' : ''}${R(a)}</span></div>`).join('')}${b > 0 ? `<button class="rm" style="color:#14522a" data-payback="${c.id}">Pay it back</button>` : ''}</section>`; };
+const crBox = c => { const ev = [...db.credits.filter(x => x.client === c.id).map(x => [x.date, x.amt < 0 ? `Paid back, ${x.how}` : `Paid too much, ${x.how}`, x.amt]), ...db.visits.filter(v => v.client === c.id).flatMap(v => v.pays.filter(p => p.how === 'Credit').map(p => [p.date, 'Used', -p.amt]))].sort((a, b) => a[0].localeCompare(b[0])), b = crBal(c.id); return !ev.length ? '' : `<section class="crbox"><div class="ln" style="align-items:center"><b>Credit</b><span class="sum">${R(b)}</span></div>${ev.map(([d, t, a]) => `<div class="ln"><span>${dShort(d)}: ${esc(t)}</span><span>${a > 0 ? '+' : ''}${R(a)}</span></div>`).join('')}${b > 0 && !me ? `<button class="rm" style="color:#14522a" data-payback="${c.id}">Pay it back</button>` : ''}</section>`; };
 function vTips() {
   const g = {}; tipsOpen().forEach(t => { (g[t.who] = g[t.who] || []).push(t); }); const done = db.tips.filter(t => t.out).sort((a, b) => b.out.date.localeCompare(a.out.date)).slice(0, 12);
   return back('Tips') + `<p class="mut">Tips are not the salon’s money, so they are never counted as income. They wait here until you hand them over.</p>${Object.entries(g).sort().map(([w, l]) => `<section class="card"><div class="row"><h2>${esc(w === 'Shared' ? 'Shared by all' : w)}</h2><b class="sum">${R(tipSum(l))}</b></div>${l.map(t => `<div class="ln"><span>${dShort(t.date)}, ${esc(t.how)}${t.client ? ', from ' + esc(C(t.client).name) : ''}</span><span>${R(t.amt)}</span></div>`).join('')}<div class="two" style="margin-top:12px"><button class="btn hot" data-tipout="Cash|${esc(w)}">Paid in cash</button><button class="btn line" data-tipout="EFT|${esc(w)}">Paid by EFT</button></div></section>`).join('') || '<section class="card"><h2>Nothing to hand out</h2><p class="mut" style="margin-top:6px">When a client pays extra, choose “A tip” and say who it is for.</p></section>'}${done.length ? `<section class="card"><h2>Handed over</h2>${done.map(t => `<div class="ln"><span>${dShort(t.out.date)}, ${esc(t.who)}, ${esc(t.out.how)}</span><span>${R(t.amt)}</span></div>`).join('')}</section>` : ''}`;
@@ -942,6 +944,65 @@ function tipTap(b, d) {
   return false;
 }
 document.addEventListener('change', e => { const t = e.target; if (t.id === 'useCr' && $('amt')) $('amt').value = money_(r2(+t.dataset.t - (t.checked ? +t.dataset.c : 0))) || '0'; });
+
+/* ---------- who sees what ----------
+   me = the person using this phone, '' is the owner. The owner chooses per person: the diary, taking payments, phone numbers.
+   Money of the salon never opens for anyone but the owner. */
+const MEKEY = 'zoetra-me'; let me = ''; try { me = localStorage.getItem(MEKEY) || ''; } catch (e) {}
+db.salon.access = db.salon.access || {};
+const staff = () => [...new Set([...db.salon.stylists, ...db.salon.helpers])];
+const may = n => { const a = db.salon.access[n]; return { all: !db.salon.stylists.includes(n), pay: false, ph: false, ...(a || {}) }; };
+const mine = v => !me || (!v.trade && (may(me).pay || v.stylist === me || v.by === me));
+const sees = v => mine(v) || (!v.trade && isBk(v) && may(me).all);
+const phones = () => !me || may(me).ph;
+const STAFF = ['book', 'visit', 'client', 'cform', 'pick', 'pay', 'inv', 'text', 'extra', 'quick', 'me'], OWNER = ['pg', 'unpay', 'rmtip', 'rmcredit', 'payback', 'dopayback', 'tipout', 'reset', 'resetnow', 'show', 'cash', 'exp', 'bill', 'neworder', 'shoppay', 'pack', 'savesalon', 'acc', 'view'];
+const canOpen = s => !me || (STAFF.includes(s.k) && !(s.k === 'client' && C(s.id).trade) && !(s.k === 'cform' && s.trade) && !(['inv', 'extra'].includes(s.k) && V(s.id) && !mine(V(s.id))) && !(s.k === 'book' && s.id && !mine(V(s.id))));
+const hash = p => { let h = 2166136261; for (let i = 0; i < 3000; i++) for (const c of 'zo' + p + i) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
+let tries = 0, waitTill = 0;
+function become(n) {
+  me = n; try { n ? localStorage.setItem(MEKEY, n) : localStorage.removeItem(MEKEY); } catch (e) {}
+  setShow(false); picked.clear(); basket = {}; quick = []; deliver = false; forVisit = ''; who = ''; cq = ''; q = ''; drill = ''; pg = ''; tab = 'today'; sub = 'day'; day = today();
+  sheet = null; if ($('sheet').open) close(); trail = [{ key: 'today|day||', tab: 'today', pg: '', sub: 'day', y: 0 }]; render(); scrollTo(0, 0);
+  toast(n ? `You now see what ${n} sees` : 'You are the owner again');
+}
+/* paid work: visits this person did, or walk-in sales this person rang up, once fully paid */
+function work(n, t) {
+  const l = db.visits.filter(v => !v.trade && t(v.date) && v.date <= today() && (isBk(v) ? v.stylist === n : v.by === n) && tot(v) > 0 && owes(v) <= 0);
+  return { n: l.length, svc: sumBy(l.flatMap(v => v.services), s => s.price), prod: sumBy(l.flatMap(v => v.items).filter(i => !i.fee), i => i.qty * i.price) };
+}
+const workRows = (w, hide) => [['Services', w.svc], ['Products', w.prod]].map(([a, b]) => `<div class="ln"><span>${a}</span><span>${hide ? '• • •' : R(b)}</span></div>`).join('');
+function vMine() {
+  const m = monday(today()), tp = tipsOpen().filter(t => t.who === me), got = db.tips.filter(t => t.who === me && t.out).sort((a, b) => b.out.date.localeCompare(a.out.date)).slice(0, 5), P3 = [['Today', d => d === today()], ['This week', d => d >= m], ['This month', inM(today().slice(0, 7))]];
+  return `<h1>My work</h1>${db.salon.stylists.includes(me) ? P3.map(([t, f]) => { const w = work(me, f); return `<section class="card"><div class="row"><h2>${t}</h2><b class="sum">${R(w.svc + w.prod)}</b></div><p class="mut">${w.n} client${w.n === 1 ? '' : 's'} paid</p>${workRows(w)}</section>`; }).join('') + '<p class="mut">A visit counts here once it is fully paid.</p>' : ''}
+  <section class="card"><div class="row"><h2>My tips</h2><b class="sum">${R(tipSum(tp))}</b></div>${tp.map(t => `<div class="ln"><span>${dShort(t.date)}</span><span>${R(t.amt)}</span></div>`).join('')}<p class="mut" style="margin-top:6px">${tp.length ? 'Waiting for the owner to hand over.' : 'No tips waiting.'}</p>${got.map(t => `<div class="ln"><span>Received ${dShort(t.out.date)}, ${esc(t.out.how)}</span><span>${R(t.amt)}</span></div>`).join('')}</section>`;
+}
+function vStaff() {
+  const m = today().slice(0, 7), sw = (n, k, l, a, b) => `<label>${l}</label><div class="chips"><button class="chip" data-acc="${k}||${esc(n)}" ${press(!!may(n)[k], false)}>${a}</button><button class="chip" data-acc="${k}|1|${esc(n)}" ${press(!!may(n)[k], true)}>${b}</button></div>`;
+  return back('Staff', show ? '<button class="btn line" data-show="1">Hide</button>' : '<button class="btn line" data-show="1">Show figures</button>') + `<p class="mut">Only you see the salon’s money: income, expenses, supplier invoices, cost prices, cash-up and bank details. Staff also can’t remove a payment or delete a visit that is paid or already done.</p>
+  ${staff().map(n => { const st = db.salon.stylists.includes(n), w = work(n, inM(m)); return `<section class="card"><h2>${esc(n)}</h2>${st ? `<div class="ln"><span>${mName(m, { month: 'long' })}, ${w.n} client${w.n === 1 ? '' : 's'} paid</span><span>${show ? R(w.svc + w.prod) : '• • •'}</span></div>` : ''}${sw(n, 'all', 'Diary', 'Own bookings', 'Everyone’s')}${sw(n, 'pay', 'Takes payment for', st ? 'Own clients' : 'Nobody', 'Everyone')}${sw(n, 'ph', 'Client phone numbers', 'Hidden', 'Can see')}<button class="btn line wide" style="margin-top:14px" data-view="${esc(n)}">See the app as ${esc(n)}</button></section>`; }).join('')}
+  <section class="card"><h2>Owner PIN</h2><p class="mut" style="margin:6px 0 4px">${db.salon.lock ? 'A PIN is set. It is asked when someone wants to go back to the owner’s side.' : 'No PIN yet, so anyone can tap back to your side. Set one before you hand this phone over.'}</p><label for="pin1">${db.salon.lock ? 'New PIN' : 'Choose a PIN'}, 4 to 8 digits</label><input id="pin1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><label for="pin2">Type it again</label><input id="pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><button class="btn wide" style="margin-top:12px" data-setpin="1">${db.salon.lock ? 'Change PIN' : 'Set PIN'}</button>${db.salon.lock ? '<button class="rm" data-nopin="1">Remove PIN</button>' : ''}<p class="mut" style="margin-top:8px">If you forget it, nobody can look it up. Don’t use your bank PIN.</p></section>`;
+}
+SH.me = () => me ? `${top_('Using the app: ' + esc(me))}<p class="mut" style="margin:10px 0 4px">${db.salon.lock ? 'The owner types the PIN to go back to the owner’s side.' : 'The owner has not set a PIN yet.'}</p>${db.salon.lock ? '<label for="pinO">Owner PIN</label><input id="pinO" type="password" inputmode="numeric" maxlength="8" autocomplete="off">' : ''}<p id="fw" class="note" style="margin-top:14px" hidden></p><button class="btn hot wide" style="margin-top:14px" data-owner="1">Go to the owner’s side</button>`
+  : `${top_('Who is using the app?')}<div style="margin-top:12px"><div class="ln"><span><b>Owner</b><small class="mut" style="display:block">Sees everything</small></span><span class="tag go">Now</span></div>${staff().map(n => `<button class="ln" style="width:100%;text-align:left" data-view="${esc(n)}"><span><b>${esc(n)}</b><small class="mut" style="display:block">${may(n).pay ? 'Everyone’s bookings and payments' : may(n).all ? (db.salon.stylists.includes(n) ? 'Everyone’s diary, own payments' : 'Everyone’s diary, no payments') : 'Own bookings and payments'}</small></span><span class="mut">›</span></button>`).join('')}</div><button class="btn line wide" style="margin-top:14px" data-pg="staff">Choose what staff see</button>`;
+const lightVisit = v => { const c = C(v.client); return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 14px">${esc(dLong(v.date))}${isBk(v) ? `, ${hm(v.start)} with ${esc(v.stylist)}, ${dur(v.mins)}` : ''}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}${v.services.map(s => `<div class="ln"><span>${esc(s.name)}</span></div>`).join('')}${v.formula ? `<div class="ln"><span>Formula: ${esc(v.formula)}</span></div>` : ''}${v.note ? `<p class="mut">Note: ${esc(v.note)}</p>` : ''}<p class="mut" style="margin-top:12px">Prices and payments are for ${esc(v.stylist || 'the owner')} and the owner.</p>`; };
+function meTap(b, d) {
+  const has = k => k in d;
+  if (me && OWNER.some(has)) { toast('Only the owner can do that'); return true; }
+  if (me && has('del') && (paid(V(d.del)) > 0 || late(V(d.del)))) { toast('Only the owner can delete a visit that is paid or already done'); return true; }
+  if (has('me')) { open({ k: 'me' }); return true; }
+  if (has('view')) { become(d.view); return true; }
+  if (has('owner')) {
+    if (db.salon.lock) {
+      if (Date.now() < waitTill) { say(`Too many tries. Wait ${Math.ceil((waitTill - Date.now()) / 1000)} seconds.`); return true; }
+      if (hash($('pinO').value) !== db.salon.lock) { $('pinO').value = ''; if (++tries >= 5) { tries = 0; waitTill = Date.now() + 60000; say('Too many tries. Wait 60 seconds.'); } else say('That is not the PIN.'); return true; }
+    }
+    tries = 0; become(''); return true;
+  }
+  if (has('acc')) { const [k, v, ...r] = d.acc.split('|'), n = r.join('|'), a = { ...may(n), [k]: !!v }; if (k === 'pay' && v) a.all = true; if (k === 'all' && !v) a.pay = false; db.salon.access[n] = a; save(); const y = scrollY; render(); scrollTo(0, y); return true; }
+  if (has('setpin')) { const p = $('pin1').value; if (!/^\d{4,8}$/.test(p)) return toast('Use 4 to 8 digits'), true; if (p !== $('pin2').value) return toast('The two PINs are not the same'), true; db.salon.lock = hash(p); save(); render(); toast('PIN set'); return true; }
+  if (has('nopin')) { db.salon.lock = ''; save(); render(); toast('PIN removed'); return true; }
+  return false;
+}
 
 hpos = zo(); try { history.scrollRestoration = 'manual'; } catch (e) {}
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
