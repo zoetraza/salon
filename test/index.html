@@ -69,6 +69,9 @@ label{display:block;font-size:14px;font-weight:600;color:var(--mut);margin:14px 
 .blk{position:absolute;border-radius:8px;background:var(--tint);color:var(--ink);font-size:12px;line-height:1.15;font-weight:700;text-align:left;padding:5px 3px;overflow:hidden;display:flex;align-items:flex-start;letter-spacing:-.01em}.blk.slim{writing-mode:vertical-rl;align-items:center;padding:4px 0}
 .blk.sh{background:none;padding:0;overflow:visible;border-radius:0;display:block}.sh i{position:absolute;box-sizing:border-box;font-style:normal;background:var(--tint);overflow:hidden;white-space:nowrap;padding:2px 3px 0 4px;font-size:13px;line-height:15px}.sh small{display:block;letter-spacing:-.01em;font-size:11px;line-height:13px;font-weight:600}.sh.g{filter:drop-shadow(0 -1.5px 0 #fff) drop-shadow(-1px 0 0 #fff)}.sh.g i{background:var(--main);color:#fff;padding-left:3px;padding-right:0;font-size:12.5px;letter-spacing:-.02em}.sh.g2 i{background:color-mix(in srgb,var(--main) 62%,#fff)}.sh.nx i{background:var(--hot);color:var(--hotink)}.sh.ow i.z{box-shadow:inset 0 -4px 0 var(--hot)}.sh i.v{writing-mode:vertical-rl;padding:4px 0 0;line-height:13px;font-size:12px}.sh.g.bad i{box-shadow:inset 0 0 0 2px var(--warn)}.blk.in{z-index:1}
 .chips.col .chip{width:100%;text-align:left;border-radius:14px;height:auto;white-space:normal;padding:10px 14px}.item.in{margin-left:14px;width:calc(100% - 14px);padding-left:20px;position:relative}.item.in:before{content:'';background:var(--tint)}.item.in:before{position:absolute;left:0;top:0;bottom:0;width:10px;border-radius:3px}.item.bk{min-height:46px}.item.bk b{font-weight:600}
+.full{border:0;padding:16px;margin:auto;width:min(100vw,640px);max-width:100vw;max-height:100dvh;border-radius:22px;background:#fff;color:var(--ink);overflow:auto}.full::backdrop{background:#000a}#crW{background:#111;border-radius:12px;overflow:hidden;touch-action:none;margin:10px 0}#crC{display:block;margin:0 auto;touch-action:none}#crop .chips{margin:10px 0 4px}#crop .two{margin-top:8px}
+.vh_{display:flex;justify-content:space-between;align-items:center;gap:10px}.vh_ .x{width:44px;height:44px;border-radius:22px;background:var(--bg);font-size:20px}.vb{overflow:auto;max-height:calc(100dvh - 170px);margin:10px 0;text-align:center}.vb img{width:100%;display:block;border-radius:8px}.vb img.big{width:230%;max-width:none}.vb p{padding:30px 10px}#view .btn:disabled{opacity:.35}
+.pix{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.pix>div{width:92px;text-align:center}.pix [data-pix]{width:92px;height:116px;border-radius:12px;border:1px solid var(--line);background:var(--bg);overflow:hidden;display:grid;place-content:center;color:var(--mut);padding:0}.pix img{width:90px;height:114px;object-fit:cover;object-position:top}.pk{display:grid;place-content:center;margin:0;color:var(--main);font-size:16px}
 .key{display:flex;flex-wrap:wrap;gap:6px 16px}.key span{display:flex;align-items:center;gap:7px}.key i{width:18px;height:18px;border-radius:5px;background:var(--main)}.key i.s{background:var(--tint)}
 .blk.nx{background:var(--hot);color:var(--hotink)}.blk.ow{box-shadow:inset 0 -4px 0 var(--hot)}.blk.sh.nx,.blk.sh.ow{background:none;box-shadow:none}.blk.free{background:#fff;border:1.5px dashed #8FA399;color:var(--mut);padding:3px 2px}
 .shutt{position:absolute;top:44%;width:100%;text-align:center;font-size:11px;font-weight:600;color:var(--mut)}
@@ -126,6 +129,8 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;padding:0;accent-color:
 <nav id="bar" aria-label="Main">
 <button data-tab="today">Today</button><button data-tab="clients">Clients</button><button id="plus" aria-label="New booking">+</button><button data-tab="sell">Sell</button><button data-tab="more">Business</button>
 </nav>
+<dialog id="crop" class="full"><h2 id="crT">Straighten the photo</h2><div id="crW"><canvas id="crC"></canvas></div><p id="crN" class="mut"></p><div class="chips"><button class="chip" id="crR">Rotate</button><button class="chip" id="crA">Find the page</button><button class="chip" id="crF">Whole photo</button></div><label class="tick"><input type="checkbox" id="crE" checked>Make faded print clearer</label><div class="two"><button class="btn line" id="crX">Skip this photo</button><button class="btn hot" id="crU">Use photo</button></div></dialog>
+<dialog id="view" class="full"></dialog>
 <dialog id="sheet"><p class="demo" data-ban="1">Test copy: don’t enter real clients</p><div class="sh" id="sh"></div></dialog>
 <div id="toast" role="status" hidden><span id="tmsg"></span><button id="tundo">Undo</button></div>
 
@@ -257,13 +262,13 @@ async function sync() {
     ops.forEach(o => { if (o.j == null) delete L.base[o.k]; else L.base[o.k] = mark(o.j); });
     const here = records(db); let n = 0;
     r.rows.forEach(x => { const mineNow = here.get(x.k); if (mineNow !== undefined && L.base[x.k] !== undefined && mark(mineNow) !== L.base[x.k]) return; put(db, x.k, x.j ? JSON.parse(x.j) : null); if (x.j) L.base[x.k] = mark(x.j); else delete L.base[x.k]; n++; });
-    L.rev = r.rev; keepLink(); syncErr = ''; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { canSave = false; }
+    L.rev = r.rev; keepLink(); syncErr = ''; sendPix(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { canSave = false; }
     waiting = changes().length; if (waiting) again = 900; else again = 30000;
     if (n && !$('sheet').open && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) { const y = scrollY; render(); scrollTo(0, y); }
   } catch (e) { syncErr = 'No signal. Kept on this phone'; again = 15000; } finally { syncing = false; ban(); if (again && link === L && !document.hidden) { clearTimeout(syncT); syncT = setTimeout(sync, again); } }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(200); }); addEventListener('online', () => soon(200));
-const ban = () => document.querySelectorAll('[data-ban]').forEach(x => { x.textContent = !db.private ? 'Test copy: don’t enter real clients' : link ? syncErr ? `Trial. ${syncErr}${waiting ? ` (${waiting})` : ''}` : waiting ? 'Trial. Saving to the Sheet…' : 'Trial. Saved. Salon Book is still the real one' : `Trial copy of ${dShort(db.copied)}. Salon Book is still the real one`; });
+const ban = () => document.querySelectorAll('[data-ban]').forEach(x => { x.textContent = !db.private ? 'Test copy: don’t enter real clients' : link ? syncErr ? `Trial. ${syncErr}${waiting ? ` (${waiting})` : ''}` : waiting ? 'Trial. Saving to the Sheet…' : pixWait ? `Trial. Sending ${pixWait} photo${pixWait > 1 ? 's' : ''}…` : 'Trial. Saved. Salon Book is still the real one' : `Trial copy of ${dShort(db.copied)}. Salon Book is still the real one`; });
 async function connect(key) {
   const say_ = m => { const w = $('kw'); if (w) { w.textContent = m; w.hidden = false; } }, b = $('kgo'); if (key.replace(/[^a-z0-9]/gi, '').length !== 12) return say_('The key has 12 letters and numbers, like abcd-efgh-jkmn.');
   link = { key: key.trim(), rev: 0, base: {} }; const L = link, off = m => { if (link === L) link = null; b.disabled = false; b.textContent = 'Open the salon'; say_(m); }; b.disabled = true; b.textContent = 'Opening…'; clearTimeout(syncT);
@@ -414,7 +419,7 @@ const byZ = `<div class="byz"><span>Salon app by</span><div style="display: flex
 
 /* ---------- sheets ---------- */
 const top_ = t => `<div class="row"><h2>${t}</h2><button class="x" data-close="1" aria-label="Close">×</button></div>`;
-function open(s) { if (!canOpen(s)) return toast('Only the owner can open that'); sheet = s; $('sh').innerHTML = SH[s.k](s); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; track(); }
+function open(s) { if (!canOpen(s)) return toast('Only the owner can open that'); sheet = s; $('sh').innerHTML = SH[s.k](s); fillPix(); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; track(); }
 function close() { document.body.append($('toast')); $('sheet').close(); }
 $('sheet').addEventListener('close', () => { if ($('sheet').open) return; sheet = null; render(); });
 $('sheet').addEventListener('cancel', e => { e.preventDefault(); stepBack(); });
@@ -471,7 +476,7 @@ const SH = {
   },
   text: s => `${top_('Copy this message')}<textarea id="ct" style="min-height:220px;margin-top:12px" readonly>${esc(s.t)}</textarea>`,
   key: () => `${top_('Open your salon')}<p class="mut" style="margin:8px 0 4px">Type the salon key you were given. You only do this once on each phone.</p><label for="kk">Salon key</label><input id="kk" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="abcd-efgh-jkmn"><div id="kw" class="note" style="margin-top:14px" hidden></div><button class="btn hot wide" id="kgo" style="margin-top:16px" data-kgo="1">Open the salon</button><div id="kf" hidden><label class="btn hot wide" for="kLoad" style="display:grid;place-content:center;margin:12px 0 0;font-size:17px;color:var(--hotink)">Choose the salon file</label><input class="vh" id="kLoad" type="file" accept=".json,application/json"></div>`,
-  off: () => `${top_('Take the salon off?')}<p style="margin:12px 0 16px">${waiting || syncErr ? `<b>${waiting || 'Some'} change${waiting === 1 ? ' has' : 's have'} not reached the Sheet yet and would be lost.</b> ` : ''}The salon stays safe on its Google Sheet. This device goes back to the sample salon, and needs the key to open it again.</p><div class="two"><button class="btn line" data-close="1">Keep it here</button><button class="btn hot" data-resetnow="1">Take it off</button></div>`,
+  off: () => `${top_('Take the salon off?')}<p style="margin:12px 0 16px">${waiting || syncErr || pixWait ? `<b>Some changes or photos have not reached Google yet and would be lost.</b> ` : ''}The salon stays safe on its Google Sheet. This device goes back to the sample salon, and needs the key to open it again.</p><div class="two"><button class="btn line" data-close="1">Keep it here</button><button class="btn hot" data-resetnow="1">Take it off</button></div>`,
   sure: s => `${top_('Start again?')}<p style="margin:12px 0 16px">This removes everything you changed on this device and brings back the sample salon.</p><div class="two"><button class="btn line" data-close="1">Keep my changes</button><button class="btn hot" data-resetnow="1">Start again</button></div>`
 };
 const grps = () => db.services.length > 14 ? [...new Set(db.services.map(x => x.grp).filter(Boolean))] : [];
@@ -606,7 +611,7 @@ document.addEventListener('click', e => {
   if (has('savesalon') || has('addacc')) { const er = saveSetup(); if (er) return toast(er); if (has('addacc')) { db.salon.accounts.push({ id: 'a' + uid(), name: 'New account', bank: '' }); save(); } render(); return toast(has('addacc') ? 'Account added. Give it a name' : 'Salon details saved'); }
   if (has('connect')) return open({ k: 'key' }); if (has('kgo')) return connect($('kk').value); if (has('unlink')) return open({ k: 'off' });
   if (has('reset')) return open({ k: 'sure' });
-  if (has('resetnow')) { unlink(); try { Object.keys(localStorage).filter(k => k.startsWith('zsalontest-photo-')).forEach(k => localStorage.removeItem(k)); } catch (x) {} db = sample(); basket = {}; quick = []; pg = ''; forVisit = ''; who = ''; day = today(); tab = 'today'; sub = 'day'; save(); close(); return toast('The sample salon is back'); }
+  if (has('resetnow')) { unlink(); try { Object.keys(localStorage).filter(k => k.startsWith('zsalontest-photo-')).forEach(k => localStorage.removeItem(k)); Pix.clear().catch(() => {}); pixWait = 0; } catch (x) {} db = sample(); basket = {}; quick = []; pg = ''; forVisit = ''; who = ''; day = today(); tab = 'today'; sub = 'day'; save(); close(); return toast('The sample salon is back'); }
 });
 document.addEventListener('input', e => { const i = e.target.id; if (i === 'cq') { cq = e.target.value; $('clist').innerHTML = clientRows(); } if (i === 'q') { q = e.target.value; $('plist').innerHTML = prodRows(); document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', !q && b.dataset.cat === cat)); } if (i === 'bN') bInfo(); if (['bA', 'bL', 'bM', 'bT'].includes(i) && $('bParts')) { readBook(); $('bParts').textContent = parts(sheet.f); } });
 
@@ -745,6 +750,296 @@ function saveSetup() {
   S.accounts.forEach((a, i) => { a.name = g('an' + i) || a.name; a.bank = g('ab' + i); }); save(); return '';
 }
 
+/* ---------- photos of supplier invoices and proof of payment ---------- */
+/* finds the page in a photo, straightens it and sharpens the print; brought over from Salon Book */
+const Crop = (() => {
+function solveLinear(A, b) {
+  const n = b.length, M = A.map((row, i) => row.concat([b[i]]));
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    const tmp = M[c]; M[c] = M[p]; M[p] = tmp;
+    const d = M[c][c];
+    if (Math.abs(d) < 1e-12) return null;
+    for (let k = c; k <= n; k++) M[c][k] /= d;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const fct = M[r][c];
+      if (fct) for (let k = c; k <= n; k++) M[r][k] -= fct * M[c][k];
+    }
+  }
+  return M.map(r => r[n]);
+}
+/** 3x3 homography (flat, 9 values) that maps from[i] -> to[i]. */
+function homography(from, to) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const x = from[i][0], y = from[i][1], u = to[i][0], v = to[i][1];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const h = solveLinear(A, b);
+  return h ? h.concat([1]) : null;
+}
+function applyH(H, x, y) { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; }
+function quadSize(q) { const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); return { w: Math.max(d(q[0], q[1]), d(q[3], q[2])), h: Math.max(d(q[0], q[3]), d(q[1], q[2])) }; }
+/** q = [TL, TR, BR, BL] in source pixels. Returns RGBA of the straightened ow x oh image. */
+function warpQuad(src, sw, sh, q, ow, oh) {
+  const H = homography([[0, 0], [ow - 1, 0], [ow - 1, oh - 1], [0, oh - 1]], q);
+  const out = new Uint8ClampedArray(ow * oh * 4);
+  if (!H) return out;
+  for (let y = 0; y < oh; y++) {
+    for (let x = 0; x < ow; x++) {
+      const w = H[6] * x + H[7] * y + H[8];
+      let sx = (H[0] * x + H[1] * y + H[2]) / w, sy = (H[3] * x + H[4] * y + H[5]) / w;
+      if (sx < 0) sx = 0; if (sy < 0) sy = 0; if (sx > sw - 1) sx = sw - 1; if (sy > sh - 1) sy = sh - 1;
+      const x0 = sx | 0, y0 = sy | 0, x1 = Math.min(x0 + 1, sw - 1), y1 = Math.min(y0 + 1, sh - 1), fx = sx - x0, fy = sy - y0;
+      const i00 = (y0 * sw + x0) * 4, i10 = (y0 * sw + x1) * 4, i01 = (y1 * sw + x0) * 4, i11 = (y1 * sw + x1) * 4, o = (y * ow + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const top = src[i00 + c] + (src[i10 + c] - src[i00 + c]) * fx;
+        const bot = src[i01 + c] + (src[i11 + c] - src[i01 + c]) * fx;
+        out[o + c] = top + (bot - top) * fy;
+      }
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+function toGray(data, w, h) { const g = new Uint8Array(w * h); for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (data[j] * 0.299 + data[j + 1] * 0.587 + data[j + 2] * 0.114) | 0; return g; }
+function otsu(g) {
+  const hist = new Array(256).fill(0); for (let i = 0; i < g.length; i++) hist[g[i]]++;
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0, wB = 0, best = 0, th = 128;
+  for (let i = 0; i < 256; i++) {
+    wB += hist[i]; if (!wB) continue;
+    const wF = g.length - wB; if (!wF) break;
+    sumB += i * hist[i];
+    const mB = sumB / wB, mF = (sum - sumB) / wF, between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; th = i; }
+  }
+  return th;
+}
+/** Guess the slip's 4 corners: largest bright area on a darker background. Falls back to a small inset. */
+function guessCorners(g, w, h) {
+  const fallback = () => { const ix = w * 0.04, iy = h * 0.04; return [[ix, iy], [w - ix, iy], [w - ix, h - iy], [ix, h - iy]]; };
+  const th = otsu(g), n = w * h;
+  const label = new Uint8Array(n), stack = new Int32Array(n);
+  let best = null;
+  for (let s = 0; s < n; s++) {
+    if (label[s] || g[s] <= th) continue;
+    let sp = 0, count = 0; stack[sp++] = s; label[s] = 1;
+    let tl = [0, 0, Infinity], tr = [0, 0, -Infinity], br = [0, 0, -Infinity], bl = [0, 0, Infinity];
+    let minx = w, maxx = 0, miny = h, maxy = 0;
+    while (sp) {
+      const p = stack[--sp], x = p % w, y = (p / w) | 0; count++;
+      const a = x + y, b = x - y;
+      if (a < tl[2]) tl = [x, y, a]; if (a > br[2]) br = [x, y, a];
+      if (b > tr[2]) tr = [x, y, b]; if (b < bl[2]) bl = [x, y, b];
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      if (x > 0 && !label[p - 1] && g[p - 1] > th) { label[p - 1] = 1; stack[sp++] = p - 1; }
+      if (x < w - 1 && !label[p + 1] && g[p + 1] > th) { label[p + 1] = 1; stack[sp++] = p + 1; }
+      if (y > 0 && !label[p - w] && g[p - w] > th) { label[p - w] = 1; stack[sp++] = p - w; }
+      if (y < h - 1 && !label[p + w] && g[p + w] > th) { label[p + w] = 1; stack[sp++] = p + w; }
+    }
+    if (!best || count > best.count) best = { count, tl, tr, br, bl, minx, maxx, miny, maxy };
+  }
+  if (!best || best.count < n * 0.06) return fallback();
+  const touches = (best.minx <= 1) + (best.maxx >= w - 2) + (best.miny <= 1) + (best.maxy >= h - 2);
+  if (touches >= 3 && best.count > n * 0.6) return fallback(); // background is the bright part
+  return [best.tl, best.tr, best.br, best.bl].map(p => [p[0] + 0.5, p[1] + 0.5]);
+}
+/** Stretch contrast on luminance (keeps pen colours). Faded thermal slips become readable. */
+function enhance(data) {
+  const hist = new Uint32Array(256), n = data.length / 4;
+  for (let j = 0; j < data.length; j += 4) hist[(data[j] * 0.299 + data[j + 1] * 0.587 + data[j + 2] * 0.114) | 0]++;
+  let lo = 0, hi = 255, acc = 0;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.01) { lo = i; break; } }
+  acc = 0;
+  for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.03) { hi = i; break; } }
+  if (hi - lo < 30) return;
+  const sc = 255 / (hi - lo);
+  for (let j = 0; j < data.length; j += 4) for (let c = 0; c < 3; c++) data[j + c] = (data[j + c] - lo) * sc;
+}
+/** Find a document page by its long straight edges (Hough transform on the gradient).
+    Each side takes the outermost strong line; a side with no edge (page runs off the photo) uses the photo border.
+    Returns [TL, TR, BR, BL] in the small image's pixels, or null if no believable page. */
+function findPage(g, w, h, b) {
+  const n = w * h;
+  const gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, a = b[i - w - 1], bb = b[i - w], c = b[i - w + 1], d = b[i - 1], f = b[i + 1], gg = b[i + w - 1], hh = b[i + w], k = b[i + w + 1];
+    gx[i] = (c + 2 * f + k) - (a + 2 * d + gg); gy[i] = (gg + 2 * hh + k) - (a + 2 * bb + c); mag[i] = Math.hypot(gx[i], gy[i]);
+  }
+  const srt = Float32Array.from(mag).sort(), th = Math.max(16, srt[Math.floor(n * 0.85)]);
+  const D = Math.ceil(Math.hypot(w, h)), NR = 2 * D + 1, TH = 180, acc = new Float32Array(TH * NR);
+  const cs = new Float64Array(TH), sn = new Float64Array(TH);
+  for (let k = 0; k < TH; k++) { const a = (k - 90) * Math.PI / 180; cs[k] = Math.cos(a); sn[k] = Math.sin(a); }
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    const i = y * w + x; if (mag[i] < th) continue;
+    let deg = Math.round(Math.atan2(gy[i], gx[i]) * 180 / Math.PI); // line normal = gradient direction
+    for (let dk = -3; dk <= 3; dk++) {
+      let dd = deg + dk; while (dd < -90) dd += 180; while (dd >= 90) dd -= 180;
+      const k = dd + 90; acc[k * NR + Math.round(x * cs[k] + y * sn[k]) + D] += 1;
+    }
+  }
+  const seg = (k, rho) => { // end points of the line inside the image
+    const c = cs[k], s = sn[k], p = [];
+    if (Math.abs(s) > 1e-6) for (const x of [0, w - 1]) { const y = (rho - x * c) / s; if (y >= -0.5 && y <= h - 0.5) p.push([x, y]); }
+    if (Math.abs(c) > 1e-6) for (const y of [0, h - 1]) { const x = (rho - y * s) / c; if (x >= -0.5 && x <= w - 0.5) p.push([x, y]); }
+    if (p.length < 2) return null;
+    let bl = -1, m = null, m2 = null; for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) { const l = Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]); if (l > bl) { bl = l; m = [(p[i][0] + p[j][0]) / 2, (p[i][1] + p[j][1]) / 2]; m2 = [p[i], p[j]]; } }
+    return { len: bl, mx: m[0], my: m[1], a: m2[0], b: m2[1] };
+  };
+  function pick(side) {
+    const hz = side === 'T' || side === 'B', span = hz ? w : h, out = [];
+    for (let k = 0; k < TH; k++) {
+      const deg = k - 90, ang = Math.min(Math.abs(deg), 180 - Math.abs(deg)); // 0 = vertical line, 90 = horizontal line
+      if (hz ? ang < 65 : ang > 25) continue;
+      for (let r = 0; r < NR; r++) {
+        let v = acc[k * NR + r]; if (v < span * 0.2) continue;
+        // merge 3 neighbouring rho bins (edge spread)
+        v = Math.max(v, (acc[k * NR + r - 1] || 0) + v * 0.5);
+        const L = seg(k, r - D); if (!L || L.len < span * 0.5) continue;
+        const pos = hz ? L.my / h : L.mx / w;
+        if ((side === 'T' || side === 'L') ? pos > 0.42 : pos < 0.58) continue;
+        if (v / L.len < 0.22) continue;
+        const st = stepScore(b, w, h, L.a, L.b);
+        if (st >= 8) out.push({ k, r, s: v / L.len, st, pos });
+      }
+    }
+    if (!out.length) return null;
+    out.sort((a, c) => c.st * Math.min(1, c.s * 2) - a.st * Math.min(1, a.s * 2));
+    return out[0];
+  }
+  const line = (deg, rho) => ({ k: deg + 90, r: Math.round(rho) + D });
+  const S = { T: pick('T') || line(-90, 0), B: pick('B') || line(-90, -(h - 1)), L: pick('L') || line(0, 0), R: pick('R') || line(0, w - 1) };
+  const found = ['T', 'B', 'L', 'R'].filter(s => S[s].s !== undefined).length;
+  if (found < 2) return null;
+  const X = (A, B) => { const d = cs[A.k] * sn[B.k] - cs[B.k] * sn[A.k]; if (Math.abs(d) < 1e-9) return null; const c1 = A.r - D, c2 = B.r - D; return [(c1 * sn[B.k] - c2 * sn[A.k]) / d, (cs[A.k] * c2 - cs[B.k] * c1) / d]; };
+  const q = [X(S.T, S.L), X(S.T, S.R), X(S.B, S.R), X(S.B, S.L)];
+  if (q.some(p => !p || p[0] < -w * 0.1 || p[0] > w * 1.1 || p[1] < -h * 0.1 || p[1] > h * 1.1)) return null;
+  const cl = q.map(p => [Math.max(0, Math.min(w, p[0])), Math.max(0, Math.min(h, p[1]))]);
+  let area = 0; for (let i = 0; i < 4; i++) { const a = cl[i], c = cl[(i + 1) % 4]; area += a[0] * c[1] - c[0] * a[1]; }
+  if (Math.abs(area) / 2 < w * h * 0.2) return null;
+  for (let i = 0; i < 4; i++) { const a = cl[i], m = cl[(i + 1) % 4], c = cl[(i + 2) % 4]; if ((m[0] - a[0]) * (c[1] - m[1]) - (m[1] - a[1]) * (c[0] - m[0]) <= 0) return null; }
+  return cl;
+}
+
+/** 5x5 box blur of the grey image. */
+function blur5(g, w, h) {
+  const t = new Float32Array(w * h), b = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let d = -2; d <= 2; d++) { const xx = x + d; if (xx >= 0 && xx < w) { s += g[y * w + xx]; c++; } } t[y * w + x] = s / c; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let d = -2; d <= 2; d++) { const yy = y + d; if (yy >= 0 && yy < h) { s += t[yy * w + x]; c++; } } b[y * w + x] = s / c; }
+  return b;
+}
+/** How strongly brightness steps across the segment p1-p2 (a page edge steps; a printed line or text does not). */
+function stepScore(b, w, h, p1, p2) {
+  const L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]); if (L < 4) return 0;
+  const nx = -(p2[1] - p1[1]) / L, ny = (p2[0] - p1[0]) / L, N = 48, diffs = [];
+  for (let i = 1; i < N; i++) {
+    const x = p1[0] + (p2[0] - p1[0]) * i / N, y = p1[1] + (p2[1] - p1[1]) * i / N;
+    let best = 0;
+    for (const o of [3, 5, 7]) { // a little tolerance for where exactly the edge sits
+      const ax = Math.round(x + nx * o), ay = Math.round(y + ny * o), bx = Math.round(x - nx * o), by = Math.round(y - ny * o);
+      if (ax < 0 || ay < 0 || ax >= w || ay >= h || bx < 0 || by < 0 || bx >= w || by >= h) continue;
+      const d = b[ay * w + ax] - b[by * w + bx]; if (Math.abs(d) > Math.abs(best)) best = d;
+    }
+    diffs.push(best);
+  }
+  if (diffs.length < N / 3) return 0;
+  const mean = diffs.reduce((a, d) => a + d, 0) / diffs.length, sg = Math.sign(mean);
+  const cons = diffs.filter(d => d * sg > 6).length / diffs.length;
+  return Math.abs(mean) * cons;
+}
+/** Score a quad by its weakest edge that is not the photo border (a real page steps on every visible edge). 0 if every edge is the border. */
+function quadScore(b, w, h, q) {
+  let s = Infinity, c = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], e = q[(i + 1) % 4], onB = (u, v) => u <= 1.5 && v <= 1.5;
+    if (onB(a[0], e[0]) || onB(a[1], e[1]) || onB(w - a[0], w - e[0]) || onB(h - a[1], h - e[1])) continue;
+    s = Math.min(s, stepScore(b, w, h, a, e)); c++;
+  }
+  return c ? s : 0;
+}
+/** Best guess of the page's 4 corners: edge finder vs bright-area finder, whichever has the clearer page edges; else the whole photo. */
+function detectPage(g, w, h) {
+  const b = blur5(g, w, h), full = [[0, 0], [w, 0], [w, h], [0, h]], cands = [];
+  try { const q = findPage(g, w, h, b); if (q) cands.push(q); } catch (e) {}
+  try { const q = guessCorners(g, w, h); if (q) cands.push(q); } catch (e) {}
+  let best = full, bs = 14;
+  for (const q of cands) { const s = quadScore(b, w, h, q); if (s > bs) { bs = s; best = q; } }
+  return best;
+}
+
+  const c = { src: null, q: null, drag: -1, k: 1, done: null }, el = i => document.getElementById(i);
+  const load = file => new Promise((ok, no) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), v = document.createElement('canvas'); v.width = Math.round(im.naturalWidth * k); v.height = Math.round(im.naturalHeight * k); v.getContext('2d').drawImage(im, 0, 0, v.width, v.height); URL.revokeObjectURL(u); ok(v); }; im.onerror = () => { URL.revokeObjectURL(u); no(new Error('photo')); }; im.src = u; });
+  const whole = () => { const w = c.src.width, h = c.src.height; c.q = [[0, 0], [w, 0], [w, h], [0, h]]; };
+  function auto() {
+    const sw = c.src.width, sh = c.src.height, sc = Math.min(1, 320 / Math.max(sw, sh)), w = Math.max(1, Math.round(sw * sc)), h = Math.max(1, Math.round(sh * sc)), t = document.createElement('canvas'); t.width = w; t.height = h; const x = t.getContext('2d'); x.drawImage(c.src, 0, 0, w, h);
+    const q = detectPage(toGray(x.getImageData(0, 0, w, h).data, w, h), w, h), found = !(q[0][0] === 0 && q[0][1] === 0 && q[2][0] === w && q[2][1] === h); c.q = q.map(p => [Math.min(sw, p[0] / sc), Math.min(sh, p[1] / sc)]);
+    el('crN').textContent = found ? 'The page was found. If a corner is off, drag its dot.' : 'The page edges are not clear, so the whole photo is kept. Drag the dots to cut it out.';
+  }
+  function draw() {
+    const v = el('crC'), W = el('crW').clientWidth || 340; let k = W / c.src.width; if (c.src.height * k > innerHeight * .56) k = innerHeight * .56 / c.src.height; c.k = k;
+    const r = devicePixelRatio || 1, w = c.src.width * k, h = c.src.height * k; v.style.width = w + 'px'; v.style.height = h + 'px'; v.width = Math.round(w * r); v.height = Math.round(h * r); const x = v.getContext('2d'); x.setTransform(r * k, 0, 0, r * k, 0, 0); x.drawImage(c.src, 0, 0);
+    x.beginPath(); x.rect(0, 0, c.src.width, c.src.height); x.moveTo(c.q[0][0], c.q[0][1]); for (let i = 3; i >= 1; i--) x.lineTo(c.q[i][0], c.q[i][1]); x.closePath(); x.fillStyle = 'rgba(0,0,0,.55)'; x.fill('evenodd');
+    x.beginPath(); c.q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.lineWidth = 3 / k; x.strokeStyle = '#F4684A'; x.stroke(); c.q.forEach(p => { x.beginPath(); x.arc(p[0], p[1], 14 / k, 0, Math.PI * 2); x.fillStyle = 'rgba(244,104,74,.45)'; x.fill(); x.strokeStyle = '#fff'; x.stroke(); });
+  }
+  const at = e => { const r = el('crC').getBoundingClientRect(); return [(e.clientX - r.left) / c.k, (e.clientY - r.top) / c.k]; };
+  function finish(v) { const d = c.done; c.done = null; c.src = null; if (el('crop').open) el('crop').close(); if (d) d(v); }
+  function use() {
+    const z = quadSize(c.q), k = Math.min(1, 1800 / Math.max(z.w, z.h)), ow = Math.max(40, Math.round(z.w * k)), oh = Math.max(40, Math.round(z.h * k)), sw = c.src.width, sh = c.src.height, out = warpQuad(c.src.getContext('2d').getImageData(0, 0, sw, sh).data, sw, sh, c.q, ow, oh); if (el('crE').checked) enhance(out);
+    const v = document.createElement('canvas'); v.width = ow; v.height = oh; v.getContext('2d').putImageData(new ImageData(out, ow, oh), 0, 0); return v.toDataURL('image/jpeg', .75);
+  }
+  el('crC').addEventListener('pointerdown', e => { const p = at(e); let best = -1, bd = 48 / c.k; c.q.forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = i; } }); c.drag = best; if (best >= 0) { e.preventDefault(); e.target.setPointerCapture(e.pointerId); } });
+  el('crC').addEventListener('pointermove', e => { if (c.drag < 0) return; const p = at(e); c.q[c.drag] = [Math.max(0, Math.min(c.src.width, p[0])), Math.max(0, Math.min(c.src.height, p[1]))]; draw(); });
+  ['pointerup', 'pointercancel'].forEach(t => el('crC').addEventListener(t, () => { c.drag = -1; }));
+  el('crR').onclick = () => { const o = c.src, v = document.createElement('canvas'); v.width = o.height; v.height = o.width; const x = v.getContext('2d'); x.translate(v.width, 0); x.rotate(Math.PI / 2); x.drawImage(o, 0, 0); c.src = v; auto(); draw(); };
+  el('crA').onclick = () => { auto(); draw(); }; el('crF').onclick = () => { whole(); draw(); }; el('crX').onclick = () => finish(null); el('crop').addEventListener('cancel', e => { e.preventDefault(); finish(null); });
+  el('crU').onclick = () => { const b = el('crU'); b.disabled = true; b.textContent = 'Straightening…'; setTimeout(() => { let v = null; try { v = use(); } catch (e) { toast('That photo could not be straightened. Try Whole photo'); } b.disabled = false; b.textContent = 'Use photo'; if (v) finish(v); }, 30); };
+  addEventListener('resize', () => { if (c.src && el('crop').open) draw(); });
+  return { one: async (file, n, of) => { c.src = await load(file); el('crT').textContent = of > 1 ? `Straighten photo ${n} of ${of}` : 'Straighten the photo'; el('crop').showModal(); auto(); draw(); return new Promise(ok => { c.done = ok; }); } };
+})();
+/* photos wait on this phone until they are on Drive, and stay here as a quick copy */
+const Pix = (() => {
+  let db_ = null; const mem = new Map(), openDb = () => db_ = db_ || new Promise(ok => { try { const r = indexedDB.open('zsalontest-photos', 1); r.onupgradeneeded = () => r.result.createObjectStore('p', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch (e) { ok(null); } });
+  const run = async (mode, fn) => { const d = await openDb(); if (!d) return null; return new Promise((ok, no) => { const t = d.transaction('p', mode), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error || new Error('full')); }); };
+  return {
+    put: async x => { mem.set(x.id, x); await run('readwrite', o => o.put(x)); }, get: async id => mem.get(id) || await run('readonly', o => o.get(id)) || null,
+    waiting: async () => { const l = await run('readonly', o => o.getAll()); return (l || [...mem.values()]).filter(x => !x.up); }, clear: async () => { mem.clear(); await run('readwrite', o => o.clear()); }
+  };
+})();
+let pixBusy = false, pixWait = 0;
+async function sendPix() {
+  if (!link || pixBusy) return; pixBusy = true; const L = link;
+  try { const l = await Pix.waiting(); pixWait = l.length; ban(); for (const x of l) { const r = await ask({ photo: { id: x.id, name: x.name, month: x.month, mime: x.data.slice(5, x.data.indexOf(';')), data: x.data.slice(x.data.indexOf(',') + 1) } }); if (link !== L || !r.ok || !r.kept) break; await Pix.put({ ...x, up: 1 }); pixWait--; ban(); } } catch (e) {} finally { pixBusy = false; }
+}
+async function getPix(id) {
+  const x = await Pix.get(id); if (x) return x.data; if (!link) throw new Error('This photo is on the salon’s Drive. Open the salon with its key to see it.');
+  let r; try { r = await ask({ get: id }); } catch (e) { throw new Error('No signal to fetch this photo. Try again later.'); } if (!r.ok || !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(r.mime)) throw new Error('This photo has not arrived on Drive yet. It may still be on the phone that took it.');
+  const data = `data:${r.mime};base64,${r.data}`; Pix.put({ id, data, up: 1 }).catch(() => {}); return data;
+}
+addEventListener('popstate', () => { if ($('view').open) $('view').close(); });
+const isPdf = d => d.startsWith('data:application/pdf');
+const pixUrl = d => { const b = atob(d.slice(d.indexOf(',') + 1)), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return URL.createObjectURL(new Blob([a], { type: d.slice(5, d.indexOf(';')) })); };
+/* small pictures fill themselves in after the sheet is drawn */
+function fillPix() {
+  document.querySelectorAll('#sh [data-pix]:not([data-on])').forEach(async e => { e.dataset.on = 1; const t = sheet && (sheet.ph || []).find(x => x.id === e.dataset.pix); try { const d = t && t.data || await getPix(e.dataset.pix); e.innerHTML = isPdf(d) ? '<b>PDF</b>' : `<img alt="" src="${d}">`; } catch (x) { e.innerHTML = '<small>Not here yet</small>'; } });
+}
+const pixRow = (l, rm) => !l.length ? '' : `<div class="pix">${l.map((id, i) => `<div><button data-seepix="${l.join('|')}#${i}" data-pix="${esc(id)}" aria-label="Open page ${i + 1}"><small>Loading</small></button>${rm ? `<button class="rm" data-${rm}="${esc(id)}">Remove</button>` : ''}</div>`).join('')}</div>`;
+async function viewPix(ids, n) {
+  const v = $('view'); v.innerHTML = `<div class="vh_"><b>${ids.length > 1 ? `Page ${n + 1} of ${ids.length}` : 'Photo'}</b><button class="x" id="vX" aria-label="Close">×</button></div><div class="vb"><p>Loading…</p></div>${ids.length > 1 ? `<div class="vh_"><button class="btn line" id="vB" ${n ? '' : 'disabled'}>Back</button><button class="btn line" id="vN" ${n < ids.length - 1 ? '' : 'disabled'}>Next</button></div>` : ''}`; if (!v.open) v.showModal();
+  $('vX').onclick = () => v.close(); if ($('vB')) { $('vB').onclick = () => viewPix(ids, n - 1); $('vN').onclick = () => viewPix(ids, n + 1); } const box = v.querySelector('.vb');
+  try { const t = sheet && (sheet.ph || []).find(x => x.id === ids[n]), d = t && t.data || await getPix(ids[n]); if (!box.isConnected) return; if (isPdf(d)) { const u = pixUrl(d); box.innerHTML = `<p>This one is a PDF.</p><a class="btn hot" target="_blank" rel="noopener" href="${u}" style="display:inline-grid;place-content:center;text-decoration:none">Open the PDF</a>`; } else { box.innerHTML = `<img alt="Photo of the page" src="${d}">`; box.firstChild.onclick = e => e.target.classList.toggle('big'); } } catch (x) { box.innerHTML = `<p>${esc(x.message)}</p>`; }
+}
+async function takePix(files) {
+  const out = []; let n = 0; const l = [...files]; for (const f of l) { n++; if (f.type === 'application/pdf') { if (f.size > 9e6) { toast('That PDF is too big'); continue; } out.push(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok('data:application/pdf;base64,' + String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); })); continue; } try { const d = await Crop.one(f, n, l.length); if (d) out.push(d); } catch (e) { toast('That photo could not be read. Try a JPEG or PNG'); } }
+  return out.map(data => ({ id: 'ph' + uid(), data }));
+}
+async function keepPix(l, name, date) { let bad = 0; for (const [i, x] of l.entries()) if (x.data) try { await Pix.put({ id: x.id, data: x.data, name: `${date} ${name}${l.length > 1 ? ' p' + (i + 1) : ''}`, month: date.slice(0, 7), up: 0 }); } catch (e) { bad++; } if (bad) toast('A photo did not fit on this phone. Keep the app open until it is sent'); sendPix(); }
+const pixPick = (k, l) => `<div class="two" style="margin-top:12px"><label class="btn line pk" for="${k}C">Take a photo</label><label class="btn line pk" for="${k}G">Choose a file</label></div><input type="file" id="${k}C" data-take="1" accept="image/*" capture="environment" class="vh"><input type="file" id="${k}G" data-take="1" accept="image/*,application/pdf" multiple class="vh">${pixRow(l.map(x => x.id), 'rmpix')}`;
+document.addEventListener('change', async e => { const t = e.target; if (!t.dataset.take || !t.files.length) return; const s = sheet, f = [...t.files]; t.value = ''; const l = await takePix(f); if (!l.length || sheet !== s) return; readBiz(); s.ph = [...(s.ph || []), ...l]; s.typed = true; again(); });
+
 /* ---------- business sheets ---------- */
 const accChips = (k, v) => `<div class="chips">${db.salon.accounts.map(a => `<button class="chip" data-set="${k}|${a.id}" ${press(v, a.id)}>${esc(a.name)}</button>`).join('')}</div>`;
 const setChips = (k, l, v) => `<div class="chips">${l.map(x => `<button class="chip" data-set="${k}|${esc(x)}" ${press(v, x)}>${esc(x)}</button>`).join('')}</div>`;
@@ -772,8 +1067,8 @@ Object.assign(SH, {
     return `${top_(e ? 'Change expense' : 'Add expense')}<div class="two">${fld('eA', 'Amount (R)', money_(f.amt), 'inputmode="decimal"')}${fld('eD', 'Date', f.date, 'type="date"')}</div>${fld('eN', 'What was it for?', f.desc, 'placeholder="Rent, towels, electricity"')}<label>Type</label>${setChips('cat', [...new Set([...db.salon.cats, f.cat].filter(Boolean))], f.cat)}<label>Whose money paid it?</label>${accChips('acc', f.acc)}<label>Paid by</label>${setChips('how', db.salon.pays, f.how)}<label class="tick"><input type="checkbox" id="eR" ${f.reg ? 'checked' : ''}> This comes every month</label>${db.salon.vatReg ? `<label class="tick"><input type="checkbox" id="eV" ${f.vat ? 'checked' : ''}> VAT is included and I have a tax invoice</label>` : ''}${warnBox}<button class="btn hot wide" style="margin-top:16px" data-saveexp="1">Save expense</button>${e ? `<button class="rm" data-delexp="${e.id}" style="margin-top:8px">Delete</button>` : ''}`;
   },
   bill(s) {
-    const b = s.id && db.bills.find(x => x.id === s.id); s.f = s.f || (b ? { ...b, vm: b.vm || 'incl', ownT: true, ownV: b.vat != null, ownVm: true, exOnly: b.items.length ? 0 : r2(b.total - (b.vat || 0)), items: b.items.map(i => ({ ...i, typed: i.typed ?? i.cost, own: true })) } : { supplier: '', no: '', date: today(), total: 0, vat: 0, vm: 'incl', acc: 'a1', cat: 'Retail stock', items: [] }); const f = calcBill(s.f), sup = [...new Set([...db.bills.map(x => x.supplier), ...db.products.map(p => p.sup)].filter(Boolean))];
-    return `${top_(b ? 'Change invoice' : 'New supplier invoice')}<label class="btn line" for="lF" style="display:grid;place-content:center;margin:12px 0 0;color:var(--main);font-size:16px">${s.photo ? 'Photo added. Take another?' : 'Take or choose a photo'}</label><input type="file" id="lF" accept="image/*" class="vh">
+    const b = s.id && db.bills.find(x => x.id === s.id); s.ph = s.ph || ((b && b.photos) || []).map(id => ({ id })); s.f = s.f || (b ? { ...b, vm: b.vm || 'incl', ownT: true, ownV: b.vat != null, ownVm: true, exOnly: b.items.length ? 0 : r2(b.total - (b.vat || 0)), items: b.items.map(i => ({ ...i, typed: i.typed ?? i.cost, own: true })) } : { supplier: '', no: '', date: today(), total: 0, vat: 0, vm: 'incl', acc: 'a1', cat: 'Retail stock', items: [] }); const f = calcBill(s.f), sup = [...new Set([...db.bills.map(x => x.supplier), ...db.products.map(p => p.sup)].filter(Boolean))];
+    return `${top_(b ? 'Change invoice' : 'New supplier invoice')}${pixPick('l', s.ph)}
     <div class="two">${fld('lS', 'Supplier', f.supplier, 'list="sups"')}${fld('lN', 'Invoice number', f.no)}</div>${fld('lD', 'Invoice date', f.date, 'type="date"')}<datalist id="sups">${sup.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
     <label>Prices on this invoice are</label><div class="chips">${[['excl', 'Excluding VAT'], ['incl', 'Including VAT'], ['none', 'No VAT']].map(([k, n]) => `<button class="chip" data-vm="${k}" ${press(f.vm, k)}>${n}</button>`).join('')}</div>
     <label>Whose money pays it?</label>${accChips('acc', f.acc)}<label>Type</label>${setChips('cat', [...new Set([...db.salon.cats, f.cat])], f.cat)}
@@ -781,12 +1076,13 @@ Object.assign(SH, {
     <div id="lines">${billLines(f)}</div>${warnBox}<button class="btn hot wide" style="margin-top:16px" data-savebill="1">Save invoice</button>`;
   },
   seebill(s) {
-    const b = db.bills.find(x => x.id === s.id), ph = photo(b.id);
-    return `${top_(esc(b.supplier))}<p class="mut" style="margin:4px 0 12px">Invoice ${esc(b.no || 'without a number')}, ${dShort(b.date)}, ${esc(acc(b.acc).name)}</p>${b.items.map(i => `<div class="ln"><span>${esc((P(i.pid) || i).name)} × ${i.qty}</span><span>${i.cost ? R(i.qty * (i.typed ?? i.cost)) : '<span class="tag go">Free</span>'}</span></div>`).join('') || `<p class="mut">No products were written in. Type: ${esc(b.cat)}.</p>`}${b.vm && b.vm !== 'none' ? `<div class="ln"><span>Excluding VAT</span><span>${R(b.total - b.vat)}</span></div><div class="ln"><span>VAT</span><span>${R(b.vat)}</span></div>` : ''}<div class="ln" style="align-items:center"><span>Invoice total</span><span class="sum">${R(b.total)}</span></div>${b.paid ? `<div class="ln"><span>Paid ${dShort(b.paid.date)} by ${esc(b.paid.how)}${b.paid.ref ? ', ref ' + esc(b.paid.ref) : ''}</span><button class="rm" data-unpaybill="${b.id}">Undo</button></div>` : `<button class="btn hot wide" style="margin-top:14px" data-paybills="${b.id}">Pay this invoice</button>`}${ph ? `<details style="margin-top:12px"><summary class="rm" style="color:var(--main)">See the photo</summary><img src="${ph}" alt="Photo of the supplier invoice" style="width:100%;border-radius:14px"></details>` : ''}<div class="row" style="margin-top:12px"><button class="rm" style="color:var(--main)" data-bill="${b.id}">Change</button><button class="rm" data-delbill="${b.id}">Delete</button></div>`;
+    const b = db.bills.find(x => x.id === s.id), ph = b.photos || [], pp = b.pops || [];
+    return `${top_(esc(b.supplier))}<p class="mut" style="margin:4px 0 12px">Invoice ${esc(b.no || 'without a number')}, ${dShort(b.date)}, ${esc(acc(b.acc).name)}</p>${b.items.map(i => `<div class="ln"><span>${esc((P(i.pid) || i).name)} × ${i.qty}</span><span>${i.cost ? R(i.qty * (i.typed ?? i.cost)) : '<span class="tag go">Free</span>'}</span></div>`).join('') || `<p class="mut">No products were written in. Type: ${esc(b.cat)}.</p>`}${b.vm && b.vm !== 'none' ? `<div class="ln"><span>Excluding VAT</span><span>${R(b.total - b.vat)}</span></div><div class="ln"><span>VAT</span><span>${R(b.vat)}</span></div>` : ''}<div class="ln" style="align-items:center"><span>Invoice total</span><span class="sum">${R(b.total)}</span></div>${b.paid ? `<div class="ln"><span>Paid ${dShort(b.paid.date)} by ${esc(b.paid.how)}${b.paid.ref ? ', ref ' + esc(b.paid.ref) : ''}</span><button class="rm" data-unpaybill="${b.id}">Undo</button></div>` : `<button class="btn hot wide" style="margin-top:14px" data-paybills="${b.id}">Pay this invoice</button>`}${ph.length ? `<h3 style="margin-top:16px">The invoice</h3>${pixRow(ph)}` : '<p class="mut" style="margin-top:12px">No photo of this invoice yet. Tap Change to add one.</p>'}${pp.length ? `<h3 style="margin-top:16px">Proof of payment</h3>${pixRow(pp)}` : ''}${b.paid ? `<button class="rm" style="color:var(--main);margin-top:8px" data-addpop="${b.id}">Add proof of payment</button>` : ''}<div class="row" style="margin-top:12px"><button class="rm" style="color:var(--main)" data-bill="${b.id}">Change</button><button class="rm" data-delbill="${b.id}">Delete</button></div>`;
   },
+  addpop(s) { const b = db.bills.find(x => x.id === s.id); return `${top_('Proof of payment')}<p class="mut" style="margin-top:6px">${esc(b.supplier)} ${esc(b.no)}, ${R(b.total)}</p>${pixPick('z', s.ph = s.ph || (b.pops || []).map(id => ({ id })))}<button class="btn hot wide" style="margin-top:16px" data-savepop="1">Save proof of payment</button>`; },
   paybills(s) {
     const l = db.bills.filter(b => s.ids.includes(b.id)); s.f = s.f || { how: 'EFT', date: today(), ref: '' };
-    return `${top_(l.length > 1 ? `Pay ${l.length} invoices` : 'Pay invoice')}<div style="margin-top:12px">${l.map(b => `<div class="ln"><span>${esc(b.supplier)} ${esc(b.no)}</span><span>${R(b.total)}</span></div>`).join('')}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(sumBy(l, b => b.total))}</span></div></div><div class="two">${fld('yD', 'Date paid', s.f.date, 'type="date"')}${fld('yR', 'Reference', s.f.ref)}</div><label>Paid by</label>${setChips('how', db.salon.pays, s.f.how)}<button class="btn hot wide" style="margin-top:16px" data-dopay="1">Mark as paid</button><p class="mut" style="margin-top:8px">Pay it in your banking app first. This only records it.</p>`;
+    return `${top_(l.length > 1 ? `Pay ${l.length} invoices` : 'Pay invoice')}<div style="margin-top:12px">${l.map(b => `<div class="ln"><span>${esc(b.supplier)} ${esc(b.no)}</span><span>${R(b.total)}</span></div>`).join('')}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(sumBy(l, b => b.total))}</span></div></div><div class="two">${fld('yD', 'Date paid', s.f.date, 'type="date"')}${fld('yR', 'Reference', s.f.ref)}</div><label>Paid by</label>${setChips('how', db.salon.pays, s.f.how)}<label>Proof of payment${l.length > 1 ? ', one for all of them' : ''}</label>${pixPick('y', s.ph = s.ph || [])}<button class="btn hot wide" style="margin-top:16px" data-dopay="1">Mark as paid</button><p class="mut" style="margin-top:8px">Pay it in your banking app first. This only records it.</p>`;
   },
   prod(s) {
     const p = s.id && P(s.id); s.f = s.f || (p ? { ...p } : { name: '', cat: 'Hair care', sup: '', cost: 0, price: 0, trade: 0, dealQ: 0, dealP: 0, stock: 0, acc: 'a1', fav: false }); const f = s.f, mk = f.price && f.cost ? Math.round((f.price - f.cost) / f.price * 100) : 0;
@@ -800,7 +1096,6 @@ Object.assign(SH, {
   }
 });
 const cashTxt = u => { const d = r2(u.counted - u.expected); return Math.abs(d) < .005 ? 'The till balances.' : d > 0 ? `${R(d)} over.` : `${R(-d)} short.`; };
-const photo = id => { try { return localStorage.getItem('zsalontest-photo-' + id); } catch (e) { return null; } };
 function readBiz() {
   const s = sheet, f = s && s.f; if (!f) return; const g = i => $(i) ? $(i).value.trim() : '';
   if (s.k === 'exp') Object.assign(f, { amt: num(g('eA')), date: g('eD'), desc: g('eN'), reg: $('eR').checked, vat: $('eV') ? $('eV').checked : !!f.vat });
@@ -812,7 +1107,6 @@ function readBiz() {
 function bySup(f) { const l = !sheet.id && lastBill(f.supplier); if (!l || f.ownVm) return false; f.vm = l.vm; if (!f.items.length) { f.acc = l.acc; f.cat = l.cat; } f.items.forEach(i => { if (!i.own) i.typed = defTyped(f, i); }); return true; }
 const again = () => { const y = $('sheet').scrollTop; open(sheet); $('sheet').scrollTop = y; };
 const shelf = (items, k) => items.forEach(i => { const p = P(i.pid); if (p && (p.stock != null || k > 0)) p.stock = (p.stock || 0) + k * i.qty; });
-function shrink(file) { return new Promise((ok, no) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { const k = Math.min(1, 1100 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .6)); }; im.onerror = no; im.src = u; }); }
 
 /* taps on the business pages; true when handled */
 function bizTap(b, d) {
@@ -838,14 +1132,18 @@ function bizTap(b, d) {
     readBiz(); const f = sheet.f, id = sheet.id || 'b' + uid(), key = x => x.toUpperCase().replace(/[^A-Z0-9]/g, ''); f.items = f.items.filter(i => i.qty > 0);
     if (!f.supplier) return say('Type the supplier.'), true; if (!f.date) return say('Choose the invoice date.'), true; if (!(f.total > 0) && !(f.items.length && f.items.every(i => !i.cost))) return say('Type the invoice total. Only an invoice where every line is free can be R0.'), true; if (f.vat >= f.total && f.total > 0) return say('The VAT is as much as the total. Check the two amounts.'), true;
     const twin = f.no && db.bills.find(x => x.id !== sheet.id && key(x.no) === key(f.no) && x.supplier.toLowerCase() === f.supplier.toLowerCase()); if (twin) return say(`${twin.supplier} ${twin.no} is already captured: ${dShort(twin.date)}, ${R(twin.total)}.`), true;
-    let msg = ''; if (sheet.photo) try { localStorage.setItem('zsalontest-photo-' + id, sheet.photo); } catch (e) { msg = '. The photo did not fit on this device'; }
+    const msg = '', ph = sheet.ph || []; f.photos = ph.map(x => x.id); keepPix(ph, `${f.supplier} ${f.no}`, f.date);
     ['ownT', 'ownV', 'ownVm', 'exOnly', 'ex', 'sum'].forEach(k => delete f[k]); f.items.forEach(i => delete i.own);
     const o = db.bills.find(x => x.id === id); if (o) shelf(o.items, -1); shelf(f.items, 1); f.items.forEach(i => { const p = P(i.pid); if (p) { i.name = p.name; if (i.cost) p.cost = i.cost; } });
     if (o) Object.assign(o, f); else db.bills.push({ ...f, id, paid: f.total > 0 ? null : { date: f.date, how: 'Free', ref: '' } }); save(); pg = 'bills'; tab = 'more'; close(); toast(`${f.supplier} invoice saved${msg}`); return true;
   }
   if (has('delbill')) { const i = db.bills.findIndex(x => x.id === d.delbill), x = db.bills.splice(i, 1)[0]; shelf(x.items, -1); save(); close(); toast('Invoice deleted, stock taken off again', () => { db.bills.splice(i, 0, x); shelf(x.items, 1); save(); render(); }); return true; }
   if (has('paybills')) { open({ k: 'paybills', ids: d.paybills ? [d.paybills] : [...picked] }); return true; }
-  if (has('dopay')) { readBiz(); if (!sheet.f.date) return toast('Choose the date paid'), true; const ids = sheet.ids, p = sheet.f; db.bills.filter(x => ids.includes(x.id)).forEach(x => { x.paid = { ...p }; }); picked.clear(); save(); close(); toast(`${ids.length} invoice${ids.length > 1 ? 's' : ''} marked as paid`, () => { db.bills.filter(x => ids.includes(x.id)).forEach(x => { x.paid = null; }); save(); render(); }); return true; }
+  if (has('dopay')) { readBiz(); if (!sheet.f.date) return toast('Choose the date paid'), true; const ids = sheet.ids, p = sheet.f; const ph = sheet.ph || [], was = {}; db.bills.filter(x => ids.includes(x.id)).forEach(x => { was[x.id] = x.pops; x.paid = { ...p }; if (ph.length) x.pops = [...(x.pops || []), ...ph.map(y => y.id)]; }); { const one = db.bills.find(x => x.id === ids[0]); keepPix(ph, `${one.supplier} proof of payment ${one.no}`, p.date); } picked.clear(); save(); close(); toast(`${ids.length} invoice${ids.length > 1 ? 's' : ''} marked as paid`, () => { db.bills.filter(x => ids.includes(x.id)).forEach(x => { x.paid = null; x.pops = was[x.id]; }); save(); render(); }); return true; }
+  if (has('seepix')) { const [l, n] = d.seepix.split('#'); viewPix(l.split('|'), +n); return true; }
+  if (has('rmpix')) { readBiz(); sheet.ph = sheet.ph.filter(x => x.id !== d.rmpix); sheet.typed = true; again(); return true; }
+  if (has('addpop')) { open({ k: 'addpop', id: d.addpop }); return true; }
+  if (has('savepop')) { const x = db.bills.find(y => y.id === sheet.id), ph = sheet.ph || []; x.pops = ph.map(y => y.id); keepPix(ph, `${x.supplier} proof of payment ${x.no}`, (x.paid || x).date); save(); open({ k: 'seebill', id: x.id }); toast('Proof of payment saved'); return true; }
   if (has('unpaybill')) { db.bills.find(x => x.id === d.unpaybill).paid = null; save(); open(sheet); toast('Back to not paid'); return true; }
   if (has('stab')) { sTab = d.stab; sq = ''; render(); return true; }
   if (has('prodedit')) { open({ k: 'prod', id: d.prodedit }); return true; }
@@ -872,7 +1170,6 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.tick) { if (t.checked) picked.add(t.dataset.tick); else picked.delete(t.dataset.tick); bar(); }
   if (t.id === 'lS' && sheet && sheet.k === 'bill') { readBiz(); const f = sheet.f; if (bySup(f)) { $('lines').innerHTML = billLines(calcBill(f)); $('sh').querySelectorAll('[data-vm]').forEach(x => x.setAttribute('aria-pressed', x.dataset.vm === f.vm)); $('sh').querySelectorAll('[data-set]').forEach(x => { const [k, ...r] = x.dataset.set.split('|'); x.setAttribute('aria-pressed', f[k] === r.join('|')); }); } }
-  if (t.id === 'lF' && t.files[0]) { try { const p = await shrink(t.files[0]); if (sheet && sheet.k === 'bill') { readBiz(); sheet.photo = p; again(); } } catch (x) { toast('That photo could not be read. Try a JPEG or PNG'); } }
 });
 document.addEventListener('input', e => {
   const t = e.target;
@@ -1069,7 +1366,7 @@ const may = n => { const a = db.salon.access[n]; return { all: !db.salon.stylist
 const mine = v => !me || (!v.trade && (may(me).pay || v.stylist === me || v.by === me));
 const sees = v => mine(v) || (!v.trade && isBk(v) && may(me).all);
 const phones = () => !me || may(me).ph;
-const STAFF = ['book', 'visit', 'client', 'cform', 'pick', 'pay', 'inv', 'text', 'extra', 'me'], OWNER = ['quick', 'pg', 'unpay', 'rmtip', 'rmcredit', 'payback', 'dopayback', 'tipout', 'reset', 'resetnow', 'connect', 'kgo', 'unlink', 'show', 'cash', 'exp', 'bill', 'neworder', 'shoppay', 'pack', 'savesalon', 'acc', 'view'];
+const STAFF = ['book', 'visit', 'client', 'cform', 'pick', 'pay', 'inv', 'text', 'extra', 'me'], OWNER = ['quick', 'pg', 'unpay', 'rmtip', 'rmcredit', 'payback', 'dopayback', 'tipout', 'reset', 'resetnow', 'connect', 'kgo', 'unlink', 'show', 'cash', 'exp', 'bill', 'neworder', 'shoppay', 'pack', 'savesalon', 'acc', 'view', 'addpop', 'savepop'];
 const canOpen = s => !me || (STAFF.includes(s.k) && !(s.k === 'client' && C(s.id).trade) && !(s.k === 'cform' && s.trade) && !(['inv', 'extra'].includes(s.k) && V(s.id) && !mine(V(s.id))) && !(s.k === 'book' && s.id && !mine(V(s.id))));
 /* staff never set a price: a service keeps what the owner put on this visit, anything else is the list price */
 const setPrice = (n, v) => { const o = v && v.services.find(x => x.name === n), l = db.services.find(x => x.name === n); return o ? o.price : l ? l.price : 0; };
@@ -1127,6 +1424,7 @@ setInterval(() => { if (tab === 'today' && !$('sheet').open) render(); }, 60000)
 /* a new version of the page keeps the place she was in */
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => { if (sheet && sheet.k === 'book') readBook(); if (sheet && sheet.f && sheet.k !== 'book') readBiz(); return { tab, sub, day, who, basket, quick, deliver, forVisit, pg, mon, biz: sheet && ['exp', 'bill', 'prod'].includes(sheet.k) ? { ...sheet, photo: undefined } : null, book: sheet && sheet.k === 'book' ? sheet : null }; });
+(async () => { try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('zsalontest-photo-'))) { const b = db.bills.find(x => x.id === k.slice(17)), data = localStorage.getItem(k); if (b && data) { const id = 'ph' + uid(); await Pix.put({ id, data, name: `${b.date} ${b.supplier} ${b.no}`, month: b.date.slice(0, 7), up: 0 }); b.photos = [...(b.photos || []), id]; save(); } localStorage.removeItem(k); } } catch (e) {} sendPix(); })();
 const start = s => { s = s || {}; tab = s.tab || tab; sub = s.sub || sub; day = s.day || day; who = s.who || ''; basket = s.basket || {}; forVisit = s.forVisit || ''; quick = s.quick || []; deliver = !!s.deliver; pg = s.pg || ''; mon = s.mon || mon; if (tab === 'more' && pg) trail.push({ key: 'more|||', tab: 'more', pg: '', sub, y: 0 }); render(); if (s.book) open(s.book); else if (s.biz) open(s.biz); else if (location.hash === '#connect' && !link) open({ k: 'key' }); };
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
 }
