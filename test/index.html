@@ -228,7 +228,57 @@ try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { canSave = false;
 if (!db || !db.salon || !db.visits) db = sample(); else if (db.v < 3) db = upgrade(db);
 db.tips = db.tips || []; db.credits = db.credits || []; db.salon.helpers = db.salon.helpers || (db.salon.name === 'Lumen Hair Studio' ? ['Nomsa'] : []);
 if (db.salon.logo === undefined) db.salon.logo = db.salon.name === 'Lumen Hair Studio' ? 'lumen' : '';
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); canSave = true; } catch (e) { canSave = false; } };
+/* ---------- the salon's Google Sheet: every phone with the key shares one salon ---------- */
+const API = 'https://script.google.com/macros/s/AKfycby4FZ8g58_rZkEe59tEmnvAlZ4siS8LfrQslA79b1efeQv-Remwf8Qn8LcX-K-wIhKXog/exec', K_SYNC = 'zsalontest-sync', LISTS = ['services', 'products', 'clients', 'visits', 'bills', 'expenses', 'credits', 'tips', 'counts'];
+let link = null, syncing = false, syncT = null, syncErr = '', waiting = 0; try { link = JSON.parse(localStorage.getItem(K_SYNC)); } catch (e) {}
+const keepLink = () => { try { if (link) localStorage.setItem(K_SYNC, JSON.stringify(link)); else localStorage.removeItem(K_SYNC); } catch (e) {} };
+const mark = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + t.length.toString(36); };
+function records(b) {
+  const o = new Map(), { logo, ...salon } = b.salon; b.counts.forEach(c => { if (!c.id) c.id = 'n' + uid(); });
+  o.set('one/meta', JSON.stringify({ v: b.v, private: b.private, copied: b.copied, lastInv: b.lastInv })); o.set('one/salon', JSON.stringify(salon)); o.set('one/logo', JSON.stringify({ logo: logo || '' }));
+  for (const l of LISTS) for (const x of b[l]) o.set(l + '/' + x.id, JSON.stringify(x)); for (const d in b.cashups) o.set('cashups/' + d, JSON.stringify(b.cashups[d])); return o;
+}
+function put(b, k, v) {
+  const i = k.indexOf('/'), l = k.slice(0, i), id = k.slice(i + 1);
+  if (l === 'one') { if (!v) return; if (id === 'meta') { const n = Math.max(b.lastInv || 0, v.lastInv || 0); Object.assign(b, v, { lastInv: n }); } else if (id === 'logo') b.salon.logo = v.logo; else b.salon = { ...v, logo: b.salon.logo || '' }; return; }
+  if (l === 'cashups') { if (v) b.cashups[id] = v; else delete b.cashups[id]; return; }
+  if (!LISTS.includes(l)) return; const n = b[l].findIndex(x => x.id === id); if (!v) { if (n >= 0) b[l].splice(n, 1); } else if (n >= 0) b[l][n] = v; else b[l].push(v);
+}
+async function ask(o) { const c = new AbortController(), t = setTimeout(() => c.abort(), 60000); try { const r = await fetch(API, { method: 'POST', body: JSON.stringify({ key: link && link.key, ...o }), signal: c.signal }); return await r.json(); } finally { clearTimeout(t); } }
+function changes() { const now_ = records(db), ops = []; now_.forEach((j, k) => { if (link.base[k] !== mark(j)) ops.push({ k, j }); }); for (const k in link.base) if (!now_.has(k)) ops.push({ k, j: null }); return ops; }
+const soon = ms => { if (!link) return; clearTimeout(syncT); syncT = setTimeout(sync, ms || 900); };
+async function sync() {
+  if (!link || syncing) return; syncing = true; const L = link; let again = 0;
+  try {
+    const ops = changes(); waiting = ops.length; ban();
+    if (ops.filter(o => o.j == null).length > 40) { syncErr = 'Too many deletions at once, so nothing was sent'; return; }
+    const r = await ask({ since: L.rev, ops }); if (link !== L) return;
+    if (!r.ok) { syncErr = r.error === 'key' ? 'The salon key has changed' : 'Not saved to the Sheet yet'; again = r.error === 'key' ? 0 : 15000; return; }
+    ops.forEach(o => { if (o.j == null) delete L.base[o.k]; else L.base[o.k] = mark(o.j); });
+    const here = records(db); let n = 0;
+    r.rows.forEach(x => { const mineNow = here.get(x.k); if (mineNow !== undefined && L.base[x.k] !== undefined && mark(mineNow) !== L.base[x.k]) return; put(db, x.k, x.j ? JSON.parse(x.j) : null); if (x.j) L.base[x.k] = mark(x.j); else delete L.base[x.k]; n++; });
+    L.rev = r.rev; keepLink(); syncErr = ''; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { canSave = false; }
+    waiting = changes().length; if (waiting) again = 900; else again = 30000;
+    if (n && !$('sheet').open && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) { const y = scrollY; render(); scrollTo(0, y); }
+  } catch (e) { syncErr = 'No signal. Kept on this phone'; again = 15000; } finally { syncing = false; ban(); if (again && link === L && !document.hidden) { clearTimeout(syncT); syncT = setTimeout(sync, again); } }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(200); }); addEventListener('online', () => soon(200));
+const ban = () => document.querySelectorAll('[data-ban]').forEach(x => { x.textContent = !db.private ? 'Test copy: don’t enter real clients' : link ? syncErr ? `Trial. ${syncErr}${waiting ? ` (${waiting})` : ''}` : waiting ? 'Trial. Saving to the Sheet…' : 'Trial. Saved. Salon Book is still the real one' : `Trial copy of ${dShort(db.copied)}. Salon Book is still the real one`; });
+async function connect(key) {
+  const say_ = m => { const w = $('kw'); if (w) { w.textContent = m; w.hidden = false; } }, b = $('kgo'); if (key.replace(/[^a-z0-9]/gi, '').length !== 12) return say_('The key has 12 letters and numbers, like abcd-efgh-jkmn.');
+  link = { key: key.trim(), rev: 0, base: {} }; const L = link, off = m => { if (link === L) link = null; b.disabled = false; b.textContent = 'Open the salon'; say_(m); }; b.disabled = true; b.textContent = 'Opening…'; clearTimeout(syncT);
+  syncing = true;
+  try {
+    let r = await ask({ since: 0, ops: [] }); if (!r.ok) return off(r.error === 'key' ? 'That key is not right. Check it on the Key tab of the Sheet.' : 'The Sheet is busy. Try again in a minute.');
+    let fresh = db;
+    if (r.rows.length) { fresh = { v: 3, salon: { logo: '' }, cashups: {}, lastInv: 0 }; LISTS.forEach(l => { fresh[l] = []; }); r.rows.forEach(x => { if (x.j) put(fresh, x.k, JSON.parse(x.j)); }); if (!goodFile({ app: 'zoetra-salon', db: fresh })) return off('The Sheet’s records could not be read. Nothing was changed.'); }
+    else { if (!db.private) return off('The Sheet is still empty. Load the salon file on this device first, then connect.'); const ops = [...records(db)].map(([k, j]) => ({ k, j })); r = await ask({ since: 0, ops, fill: 1 }); if (!r.ok) return off('The salon could not be sent to the Sheet. Try again.'); }
+    const was = db; db = fresh; records(db).forEach((j, k) => { L.base[k] = mark(j); }); L.rev = r.rev; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { db = was; return off('This salon does not fit on this device.'); }
+    keepLink(); syncErr = ''; waiting = 0; basket = {}; quick = []; pg = ''; forVisit = ''; who = ''; me = ''; try { localStorage.removeItem(MEKEY); } catch (x) {} day = today(); tab = 'today'; sub = 'week'; if (location.hash) history.replaceState(history.state, '', location.pathname); close(); render(); scrollTo(0, 0); toast(`${db.salon.name} is open: ${people().length} clients`); soon(30000);
+  } catch (e) { off('No connection to the Sheet. Check your signal and try again.'); } finally { syncing = false; ban(); }
+}
+const unlink = () => { link = null; clearTimeout(syncT); keepLink(); syncErr = ''; waiting = 0; };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); canSave = true; } catch (e) { canSave = false; } soon(); };
 save();
 
 /* ---------- state ---------- */
@@ -290,7 +340,7 @@ function vToday() {
   }
   const ng = gaps(day).length;
   return head(day === today() ? 'Today' : esc(fmt(day, { weekday: 'long' })), `${esc(dLong(day))} · ${vs.length} booked${ng ? ` · ${ng} open` : ''}`) + (day !== today() ? '<button class="btn line" data-today="1">Back to today</button>' : '') + card + whoChips()
-    + `<section class="card list">${rows || `<p class="mut" style="padding:18px 0;text-align:center">${shut(day) ? 'The salon is closed on this day.' : 'Nothing more on this day.'}</p>`}</section><p class="mut" style="text-align:center">${db.private ? 'Private trial copy. What you change stays on this device.' : 'Sample salon with made-up clients. What you change stays on this device.'}</p>`;
+    + `<section class="card list">${rows || `<p class="mut" style="padding:18px 0;text-align:center">${shut(day) ? 'The salon is closed on this day.' : 'Nothing more on this day.'}</p>`}</section><p class="mut" style="text-align:center">${db.private ? `Private trial copy. ${link ? 'What you change is shared with every phone that has the salon key.' : 'What you change stays on this device.'}` : 'Sample salon with made-up clients. What you change stays on this device.'}</p>`;
 }
 function vWeek(head) {
   const m = monday(day), days = Array.from({ length: 7 }, (_, i) => add(m, i)), all_ = days.flatMap(on), S = { ...db.salon, open: Math.floor(Math.min(db.salon.open, ...all_.map(v => v.start)) / 60) * 60, close: Math.ceil(Math.max(db.salon.close, ...all_.map(v => v.start + v.mins)) / 60) * 60 }, h = 66, y = x => (x - S.open) / 60 * h, H = y(S.close) + 8;
@@ -344,7 +394,7 @@ const feeNow = () => deliver && bGoods() < db.salon.freeOver ? db.salon.delivery
 const bSum = () => r2(bGoods() + feeNow());
 function render() {
   if (me) pg = '';
-  document.querySelectorAll('[data-ban]').forEach(x => { x.textContent = db.private ? `Trial copy of ${dShort(db.copied)}. Salon Book is still the real one` : 'Test copy: don’t enter real clients'; });
+  ban();
   document.documentElement.style.setProperty('--main', db.salon.colour);
   $('app').innerHTML = (tab === 'today' || (tab === 'more' && !pg) ? masthead() : '') + { today: vToday, clients: vClients, sell: vSell, more: me ? vMine : vBiz }[tab]() + (tab === 'more' && !pg ? byZ : '');
   document.querySelectorAll('#bar [data-tab]').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -420,6 +470,8 @@ const SH = {
     return `${top_(S.vatReg ? 'Tax invoice' : 'Invoice')}<div class="inv"><div class="hd">${salonLogo(52)}<div><h2>${esc(S.name)}</h2><p class="mut">${esc(S.address)}${S.vatReg && S.vatNo ? '<br>VAT number ' + esc(S.vatNo) : ''}</p></div></div><div class="row" style="padding:8px 0"><span><b>${esc(C(v.client).name)}</b><br><span class="mut">${C(v.client).address ? esc(C(v.client).address) + '<br>' : ''}${dShort(v.date)}</span></span><span><b>${esc(v.inv)}</b></span></div>${lines(v)}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(tot(v))}</span></div>${S.vatReg ? `<div class="ln"><span>VAT included</span><span>${R(tot(v) * vr() / (1 + vr()))}</span></div>` : ''}${v.pays.some(p => p.how === 'Credit') ? `<div class="ln"><span>Less credit</span><span>-${R(sumBy(v.pays.filter(p => p.how === 'Credit'), p => p.amt))}</span></div>` : ''}${v.pays.some(p => p.how !== 'Credit') ? `<div class="ln"><span>Paid</span><span>${R(sumBy(v.pays.filter(p => p.how !== 'Credit'), p => p.amt))}</span></div>` : ''}<div class="ln"><span><b>${owes(v) ? 'Balance to pay' : 'Fully paid, thank you'}</b></span><span>${R(owes(v))}</span></div>${old ? `<div class="ln"><span>Still owing from before</span><span>${R(old)}</span></div><div class="ln" style="align-items:center"><span><b>Total to pay</b></span><span class="sum">${R(old + owes(v))}</span></div>${v.trade ? '<p class="mut">Please settle the older balance before the next order is delivered.</p>' : ''}` : ''}${owes(v) || old ? used.map(a => `<p class="mut" style="margin-top:8px"><b>${esc(a.name)}:</b> ${esc(a.bank)}</p>`).join('') : ''}${extraNotes(v).map(t => `<p class="mut" style="margin-top:8px">${esc(t)}</p>`).join('')}${byZ}</div><div class="two"><button class="btn hot" data-pdf="${v.id}">PDF invoice</button><button class="btn line" data-copyinv="${v.id}">Copy as message</button></div>`;
   },
   text: s => `${top_('Copy this message')}<textarea id="ct" style="min-height:220px;margin-top:12px" readonly>${esc(s.t)}</textarea>`,
+  key: () => `${top_('Open your salon')}<p class="mut" style="margin:8px 0 4px">Type the salon key you were given. You only do this once on each phone.</p><label for="kk">Salon key</label><input id="kk" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="abcd-efgh-jkmn"><div id="kw" class="note" style="margin-top:14px" hidden></div><button class="btn hot wide" id="kgo" style="margin-top:16px" data-kgo="1">Open the salon</button>`,
+  off: () => `${top_('Take the salon off?')}<p style="margin:12px 0 16px">${waiting || syncErr ? `<b>${waiting || 'Some'} change${waiting === 1 ? ' has' : 's have'} not reached the Sheet yet and would be lost.</b> ` : ''}The salon stays safe on its Google Sheet. This device goes back to the sample salon, and needs the key to open it again.</p><div class="two"><button class="btn line" data-close="1">Keep it here</button><button class="btn hot" data-resetnow="1">Take it off</button></div>`,
   sure: s => `${top_('Start again?')}<p style="margin:12px 0 16px">This removes everything you changed on this device and brings back the sample salon.</p><div class="two"><button class="btn line" data-close="1">Keep my changes</button><button class="btn hot" data-resetnow="1">Start again</button></div>`
 };
 const grps = () => db.services.length > 14 ? [...new Set(db.services.map(x => x.grp).filter(Boolean))] : [];
@@ -552,8 +604,9 @@ document.addEventListener('click', e => {
   if (has('show')) { setShow(!show); return render(); }
   if (has('colour')) { db.salon.colour = d.colour; save(); document.documentElement.style.setProperty('--main', d.colour); return b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
   if (has('savesalon') || has('addacc')) { const er = saveSetup(); if (er) return toast(er); if (has('addacc')) { db.salon.accounts.push({ id: 'a' + uid(), name: 'New account', bank: '' }); save(); } render(); return toast(has('addacc') ? 'Account added. Give it a name' : 'Salon details saved'); }
+  if (has('connect')) return open({ k: 'key' }); if (has('kgo')) return connect($('kk').value); if (has('unlink')) return open({ k: 'off' });
   if (has('reset')) return open({ k: 'sure' });
-  if (has('resetnow')) { try { Object.keys(localStorage).filter(k => k.startsWith('zsalontest-photo-')).forEach(k => localStorage.removeItem(k)); } catch (x) {} db = sample(); basket = {}; quick = []; pg = ''; forVisit = ''; who = ''; day = today(); tab = 'today'; sub = 'day'; save(); close(); return toast('The sample salon is back'); }
+  if (has('resetnow')) { unlink(); try { Object.keys(localStorage).filter(k => k.startsWith('zsalontest-photo-')).forEach(k => localStorage.removeItem(k)); } catch (x) {} db = sample(); basket = {}; quick = []; pg = ''; forVisit = ''; who = ''; day = today(); tab = 'today'; sub = 'day'; save(); close(); return toast('The sample salon is back'); }
 });
 document.addEventListener('input', e => { const i = e.target.id; if (i === 'cq') { cq = e.target.value; $('clist').innerHTML = clientRows(); } if (i === 'q') { q = e.target.value; $('plist').innerHTML = prodRows(); document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', !q && b.dataset.cat === cat)); } if (i === 'bN') bInfo(); if (['bA', 'bL', 'bM', 'bT'].includes(i) && $('bParts')) { readBook(); $('bParts').textContent = parts(sheet.f); } });
 
@@ -564,7 +617,7 @@ function goodFile(o) {
   return !!b && b.v === 3 && b.salon && /^#[0-9a-f]{6}$/i.test(b.salon.colour) && ['services', 'products', 'clients', 'visits', 'bills', 'expenses', 'credits', 'tips'].every(k => id(b[k])) && Array.isArray(b.counts) && b.visits.every(v => day_(v) && Array.isArray(v.services) && Array.isArray(v.items) && Array.isArray(v.pays)) && b.salon.accounts.every(a => /^[\w-]+$/.test(a.id)) ? b : null;
 }
 document.addEventListener('change', async e => {
-  const t = e.target; if (t.id !== 'sLoad' || !t.files[0]) return; let b = null; try { b = goodFile(JSON.parse(await t.files[0].text())); } catch (x) {} t.value = '';
+  const t = e.target; if (t.id !== 'sLoad' || !t.files[0] || link) return; let b = null; try { b = goodFile(JSON.parse(await t.files[0].text())); } catch (x) {} t.value = '';
   if (!b) return toast('That is not a Zoetra salon file');
   const was = db; db = b; save(); if (!canSave) { db = was; save(); return toast('That salon did not fit on this device'); }
   basket = {}; quick = []; pg = ''; forVisit = ''; who = ''; me = ''; try { localStorage.removeItem(MEKEY); } catch (x) {} day = today(); tab = 'today'; sub = 'week'; render(); scrollTo(0, 0); toast(`${db.salon.name} loaded: ${people().length} clients, ${db.visits.length} visits`);
@@ -680,7 +733,7 @@ function vSetup() {
   <section class="card"><h2>Rules</h2><div class="two">${f('sDel', 'Delivery fee (R)', S.delivery, 'inputmode="decimal"')}${f('sFree', 'Free delivery from (R)', S.freeOver, 'inputmode="decimal"')}${f('sFlo', 'Till float (R)', S.float, 'inputmode="decimal"')}</div>${f('sCat', 'Expense types', S.cats.join(', '))}${f('sGift', 'Birthday gift', S.gift)}<label for="sPol">Cancellation policy, used in reminders</label><textarea id="sPol">${esc(S.policy)}</textarea></section>
   <section class="card"><h2>VAT</h2><label>Is this salon registered for VAT?</label><div class="chips"><button class="chip" data-vatreg="" ${press(!!S.vatReg, false)}>Not registered</button><button class="chip" data-vatreg="1" ${press(!!S.vatReg, true)}>Registered</button></div><div class="two">${f('sVn', 'VAT number', S.vatNo)}${f('sVr', 'VAT rate (%)', money_(S.vatRate), 'inputmode="decimal"')}</div></section>
   <button class="btn hot wide" data-savesalon="1">Save salon details</button>
-  <section class="card"><h2>This device</h2><p class="mut" style="margin:6px 0 12px">${canSave ? 'Your changes are saved in this browser only.' : 'This browser is not keeping changes, so they are lost when you close the page.'}</p><label class="btn line" for="sLoad" style="display:inline-grid;place-content:center;margin:0 0 10px;color:var(--main);font-size:16px">Load a salon file</label><input class="vh" id="sLoad" type="file" accept=".json,application/json"><br><button class="btn line" data-reset="1">Start again with the sample salon</button></section>`;
+  <section class="card"><h2>This device</h2><p class="mut" style="margin:6px 0 12px">${canSave ? link ? 'This device is connected to the salon’s Google Sheet. Without signal it keeps your changes and sends them later.' : 'Your changes are saved in this browser only.' : 'This browser is not keeping changes, so they are lost when you close the page.'}</p>${link ? '<button class="btn line" data-unlink="1">Take this salon off this device</button></section>' : `<button class="btn" data-connect="1" style="margin-bottom:10px">Open a salon with its key</button><br><label class="btn line" for="sLoad" style="display:inline-grid;place-content:center;margin:0 0 10px;color:var(--main);font-size:16px">Load a salon file</label><input class="vh" id="sLoad" type="file" accept=".json,application/json"><br><button class="btn line" data-reset="1">Start again with the sample salon</button></section>`}`;
 }
 function saveSetup() {
   const S = db.salon, g = i => $(i).value.trim(), list = i => [...new Set(g(i).split(',').map(x => x.trim()).filter(Boolean))], op = toM(g('sOp')), cl = toM(g('sCl'));
@@ -1015,7 +1068,7 @@ const may = n => { const a = db.salon.access[n]; return { all: !db.salon.stylist
 const mine = v => !me || (!v.trade && (may(me).pay || v.stylist === me || v.by === me));
 const sees = v => mine(v) || (!v.trade && isBk(v) && may(me).all);
 const phones = () => !me || may(me).ph;
-const STAFF = ['book', 'visit', 'client', 'cform', 'pick', 'pay', 'inv', 'text', 'extra', 'me'], OWNER = ['quick', 'pg', 'unpay', 'rmtip', 'rmcredit', 'payback', 'dopayback', 'tipout', 'reset', 'resetnow', 'show', 'cash', 'exp', 'bill', 'neworder', 'shoppay', 'pack', 'savesalon', 'acc', 'view'];
+const STAFF = ['book', 'visit', 'client', 'cform', 'pick', 'pay', 'inv', 'text', 'extra', 'me'], OWNER = ['quick', 'pg', 'unpay', 'rmtip', 'rmcredit', 'payback', 'dopayback', 'tipout', 'reset', 'resetnow', 'connect', 'kgo', 'unlink', 'show', 'cash', 'exp', 'bill', 'neworder', 'shoppay', 'pack', 'savesalon', 'acc', 'view'];
 const canOpen = s => !me || (STAFF.includes(s.k) && !(s.k === 'client' && C(s.id).trade) && !(s.k === 'cform' && s.trade) && !(['inv', 'extra'].includes(s.k) && V(s.id) && !mine(V(s.id))) && !(s.k === 'book' && s.id && !mine(V(s.id))));
 /* staff never set a price: a service keeps what the owner put on this visit, anything else is the list price */
 const setPrice = (n, v) => { const o = v && v.services.find(x => x.name === n), l = db.services.find(x => x.name === n); return o ? o.price : l ? l.price : 0; };
@@ -1073,7 +1126,7 @@ setInterval(() => { if (tab === 'today' && !$('sheet').open) render(); }, 60000)
 /* a new version of the page keeps the place she was in */
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => { if (sheet && sheet.k === 'book') readBook(); if (sheet && sheet.f && sheet.k !== 'book') readBiz(); return { tab, sub, day, who, basket, quick, deliver, forVisit, pg, mon, biz: sheet && ['exp', 'bill', 'prod'].includes(sheet.k) ? { ...sheet, photo: undefined } : null, book: sheet && sheet.k === 'book' ? sheet : null }; });
-const start = s => { s = s || {}; tab = s.tab || tab; sub = s.sub || sub; day = s.day || day; who = s.who || ''; basket = s.basket || {}; forVisit = s.forVisit || ''; quick = s.quick || []; deliver = !!s.deliver; pg = s.pg || ''; mon = s.mon || mon; if (tab === 'more' && pg) trail.push({ key: 'more|||', tab: 'more', pg: '', sub, y: 0 }); render(); if (s.book) open(s.book); else if (s.biz) open(s.biz); };
+const start = s => { s = s || {}; tab = s.tab || tab; sub = s.sub || sub; day = s.day || day; who = s.who || ''; basket = s.basket || {}; forVisit = s.forVisit || ''; quick = s.quick || []; deliver = !!s.deliver; pg = s.pg || ''; mon = s.mon || mon; if (tab === 'more' && pg) trail.push({ key: 'more|||', tab: 'more', pg: '', sub, y: 0 }); render(); if (s.book) open(s.book); else if (s.biz) open(s.biz); else if (location.hash === '#connect' && !link) open({ k: 'key' }); };
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
 }
 </script>
