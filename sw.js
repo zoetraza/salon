@@ -1,5 +1,5 @@
 // Zoetra: keeps the app on the phone so it opens without signal.
-const CACHE = 'zoetra-f1cb7880';
+const CACHE = 'zoetra-16882f3f';
 const SHELL = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png", "bricolage-grotesque-600.woff2", "bricolage-grotesque-700.woff2", "bricolage-grotesque-800.woff2", "figtree-500.woff2", "figtree-600.woff2", "figtree-700.woff2"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 /* only this app's own old copies: other apps can share this web address */
