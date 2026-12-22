@@ -99,7 +99,7 @@ dialog{border:0;padding:0;margin:auto auto 0;width:min(100%,560px);max-width:non
 dialog::backdrop{background:#0b1a1399}
 @media(min-width:700px){dialog{margin:auto;border-radius:28px}}
 .sh{padding:20px 20px 28px}.sh .x{width:44px;height:44px;border-radius:22px;background:var(--bg);font:600 22px/1 Figtree,sans-serif;flex:none}
-.ln{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.ln>span:last-child{white-space:nowrap;font-weight:700}
+#sh .ln>span:first-child{min-width:0;overflow-wrap:anywhere}#sh .ln>span:nth-child(2):last-child{flex:none;max-width:60%}.ln{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.ln>span:last-child{white-space:nowrap;font-weight:700}
 .sum{font:800 26px/1 var(--h)}.big{font:800 38px/1 var(--h)}
 .note{background:var(--soft);color:#5E1B0A;border-radius:16px;padding:12px 14px;font-size:15px;font-weight:600}
 .rm{color:var(--warn);font-weight:700;min-height:44px;padding:0 6px}
@@ -287,7 +287,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); canSav
 save();
 
 /* ---------- state ---------- */
-let tab = 'today', sub = 'day', day = today(), who = '', cat = 'Favourites', q = '', cq = '', basket = {}, quick = [], deliver = false, forVisit = '', show = false, sheet = null, tT;
+let tab = 'today', sub = 'day', day = today(), who = '', cat = 'Favourites', q = '', cq = '', basket = {}, quick = [], deliver = '', chargeBig = false, forVisit = '', show = false, sheet = null, tT;
 const C = id => db.clients.find(c => c.id === id) || { name: 'Walk-in', note: '', phone: '', birthday: '' };
 const P = id => db.products.find(p => p.id === id);
 const move = (p, n) => { if (p && p.stock != null) p.stock += n; };
@@ -395,8 +395,15 @@ const nBasket = () => Object.values(basket).reduce((a, b) => a + b, 0) + quick.l
 const forName = () => forVisit.startsWith('t:') ? C(forVisit.slice(2)).name : V(forVisit) ? C(V(forVisit).client).name : '';
 const vSell = () => { return `<div class="row"><h1>Sell</h1><button class="chip" data-pickfor="1" style="background:#fff">${forName() ? 'For ' + esc(forName()) : 'Walk-in'}</button></div>${isTrade() ? '<p class="mut">Trade prices are on.</p>' : ''}<input id="q" type="search" placeholder="Search products" aria-label="Search products" value="${esc(q)}"><div class="chips">${['Favourites', ...new Set(db.products.map(p => p.cat))].map(c => `<button class="chip" data-cat="${esc(c)}" ${press(q ? '' : cat, c)}>${esc(c)}</button>`).join('')}</div><section class="card list" id="plist">${prodRows()}</section>${me ? '' : '<button class="btn line" data-quick="1">Quick item, not on the list</button>'}`; };
 const bGoods = () => r2(Object.entries(basket).reduce((a, [id, n]) => a + priceOf(P(id), n) * n, 0) + quick.reduce((a, x) => a + x.price, 0));
-const feeNow = () => deliver && bGoods() < db.salon.freeOver ? db.salon.delivery : 0;
-const bSum = () => r2(bGoods() + feeNow());
+/* delivery: the salon's own list of fees. Big orders go free unless she charges; adding to an order counts the whole order, and never charges twice */
+const fees = () => (db.salon.fees && db.salon.fees.length ? db.salon.fees : look().fees) || [{ n: 'Delivery', a: db.salon.delivery }];
+const feeOf = () => deliver === '' ? null : fees()[+deliver] || null;
+const wasGoods = () => { const v = V(forVisit); return v ? r2(v.items.filter(i => !i.fee).reduce((a, i) => a + i.qty * i.price, 0)) : 0; }, hadFee = () => ((V(forVisit) || {}).items || []).find(isDel);
+const bigOrder = () => db.salon.freeOver > 0 && r2(wasGoods() + bGoods()) >= db.salon.freeOver;
+const feeNow = () => { const f = feeOf(); return !f || hadFee() || (bigOrder() && !chargeBig) ? 0 : f.a; };
+const feeDrop = () => { const f = hadFee(); return f && nBasket() && bigOrder() && wasGoods() < db.salon.freeOver && !chargeBig && owes(V(forVisit)) >= r2(f.qty * f.price) ? f : null; };
+const dropAmt = () => { const f = feeDrop(); return f ? r2(f.qty * f.price) : 0; }, feeAcc = () => { const a = [...Object.keys(basket).map(id => P(id).acc), ...quick.map(x => x.acc)]; return a.find(x => x !== 'a1') || (db.salon.accounts[1] || db.salon.accounts[0]).id; };
+const bSum = () => r2(bGoods() + feeNow() - dropAmt());
 function render() {
   if (me) pg = '';
   ban();
@@ -419,7 +426,7 @@ const byZ = `<div class="byz"><span>Salon app by</span><div style="display: flex
 
 /* ---------- sheets ---------- */
 const top_ = t => `<div class="row"><h2>${t}</h2><button class="x" data-close="1" aria-label="Close">×</button></div>`;
-function open(s) { if (!canOpen(s)) return toast('Only the owner can open that'); sheet = s; $('sh').innerHTML = SH[s.k](s); fillPix(); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; track(); }
+function open(s) { if (!canOpen(s)) return toast('Only the owner can open that'); sheet = s; $('sh').innerHTML = SH[s.k](s); fillPix(); if (s.k === 'inv') showInv(); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; track(); }
 function close() { document.body.append($('toast')); $('sheet').close(); }
 $('sheet').addEventListener('close', () => { if ($('sheet').open) return; sheet = null; render(); });
 $('sheet').addEventListener('cancel', e => { e.preventDefault(); stepBack(); });
@@ -459,7 +466,7 @@ const SH = {
   },
   cform(s) {
     const c = s.id ? C(s.id) : { name: '', phone: '', birthday: '', note: '' }, [m, d] = (c.birthday || '-').split('-'), tr = c.trade || s.trade;
-    if (tr) return `${top_(s.id ? 'Edit salon' : 'New salon')}<label for="cN">Salon name</label><input id="cN" value="${esc(c.name)}" autocomplete="off"><label for="cP">Phone</label><input id="cP" inputmode="tel" value="${esc(c.phone)}" autocomplete="off"><label for="cA">Delivery address</label><input id="cA" value="${esc(c.address || '')}" autocomplete="off"><label for="cO">Notes</label><textarea id="cO">${esc(c.note)}</textarea><button class="btn hot wide" style="margin-top:16px" data-saveclient="1">Save salon</button>`;
+    if (tr) return `${top_(s.id ? 'Edit salon' : 'New salon')}<label for="cN">Salon name</label><input id="cN" value="${esc(c.name)}" autocomplete="off"><label for="cP">Phone</label><input id="cP" inputmode="tel" value="${esc(c.phone)}" autocomplete="off"><label for="cA">Delivery address</label><textarea id="cA">${esc(c.address || '')}</textarea><label for="cO">Notes</label><textarea id="cO">${esc(c.note)}</textarea><button class="btn hot wide" style="margin-top:16px" data-saveclient="1">Save salon</button>`;
     return `${top_(s.id ? 'Edit client' : 'New client')}<label for="cN">Name and surname</label><input id="cN" value="${esc(c.name)}" autocomplete="off">${!s.id || phones() ? `<label for="cP">Phone</label><input id="cP" inputmode="tel" value="${esc(c.phone)}" autocomplete="off">` : ''}<div class="two"><div><label for="cD">Birthday, day</label><select id="cD"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option ${+d === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></div><div><label for="cM">Month</label><select id="cM"><option value="">Month</option>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${+m === i + 1 ? 'selected' : ''}>${fmt('2024-' + p2(i + 1) + '-01', { month: 'long' })}</option>`).join('')}</select></div></div><label for="cO">Allergies and preferences</label><textarea id="cO">${esc(c.note)}</textarea><button class="btn hot wide" style="margin-top:16px" data-saveclient="1">Save client</button>`;
   },
   pick() {
@@ -468,10 +475,11 @@ const SH = {
   },
   pay() {
     const v = V(forVisit), o = v ? owes(v) : 0;
-    return `${top_('Pay')}<div style="margin-top:12px">${v && o ? `<div class="ln"><span>${esc(C(v.client).name)}'s visit: ${esc(svcTxt(v))}</span><span>${R(o)}</span></div>` : ''}${Object.entries(basket).map(([id, n]) => `<div class="ln"><span>${esc(P(id).name)}${n > 1 ? ' × ' + n : ''}</span><span>${R(priceOf(P(id), n) * n)}</span></div>`).join('')}${quick.map((x, i) => `<div class="ln" style="align-items:center"><span>${esc(x.name)} <button class="rm" style="min-height:32px" data-unquick="${i}">Remove</button></span><span>${R(x.price)}</span></div>`).join('')}${deliver ? `<div class="ln"><span>Delivery</span><span>${feeNow() ? R(feeNow()) : 'Free'}</span></div>` : ''}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(bSum() + o)}</span></div></div><div class="chips" style="margin-top:10px"><button class="chip" data-deliver="0" ${press(deliver, false)}>Collect</button><button class="chip" data-deliver="1" ${press(deliver, true)}>Deliver, ${R(db.salon.delivery)}</button></div>${payBtns(r2(bSum() + o), 'basket')}<button class="btn line wide" style="margin-top:10px" data-pay="|basket">Pay later</button>`;
+    return `${top_('Pay')}<div style="margin-top:12px">${v && o ? `<div class="ln"><span>${esc(C(v.client).name)}'s visit: ${esc(svcTxt(v))}</span><span>${R(o)}</span></div>` : ''}${Object.entries(basket).map(([id, n]) => `<div class="ln"><span>${esc(P(id).name)}${n > 1 ? ' × ' + n : ''}</span><span>${R(priceOf(P(id), n) * n)}</span></div>`).join('')}${quick.map((x, i) => `<div class="ln" style="align-items:center"><span>${esc(x.name)} <button class="rm" style="min-height:32px" data-unquick="${i}">Remove</button></span><span>${R(x.price)}</span></div>`).join('')}${feeOf() && !hadFee() ? `<div class="ln"><span>${esc(feeName(feeOf()))}</span><span>${feeNow() ? R(feeNow()) : 'Free'}</span></div>` : ''}${dropAmt() ? `<div class="ln"><span>Delivery is now free</span><span>-${R(dropAmt())}</span></div>` : ''}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(bSum() + o)}</span></div></div>${hadFee() ? (dropAmt() || (chargeBig && bigOrder()) ? bigChips(hadFee().price) : '<p class="mut" style="margin-top:10px">The delivery fee is already on this order.</p>') : `<div class="chips" style="margin-top:10px"><button class="chip" data-deliver="" ${press(deliver, '')}>Collect</button>${fees().map((f, i) => `<button class="chip" data-deliver="${i}" ${press(deliver, String(i))}>${esc(f.n)}, ${R(f.a)}</button>`).join('')}</div>${feeOf() && bigOrder() ? bigChips(feeOf().a) : ''}`}${payBtns(r2(bSum() + o), 'basket')}<button class="btn line wide" style="margin-top:10px" data-pay="|basket">Pay later</button>`;
   },
   inv(s) {
     const v = V(s.id), S = db.salon, old = oldOwe(v), used = S.accounts.filter(a => (a.id === 'a1' && v.services.length) || v.items.some(i => i.acc === a.id));
+    if (ownInv()) return `${top_('Invoice ' + esc(v.inv))}<div id="ivp" style="margin-top:12px"><p class="mut">Opening the invoice…</p></div><div class="two"><button class="btn hot" data-pdf="${v.id}">PDF invoice</button><button class="btn line" data-copyinv="${v.id}">Copy as message</button></div>`;
     return `${top_(S.vatReg ? 'Tax invoice' : 'Invoice')}<div class="inv"><div class="hd">${salonLogo(52)}<div><h2>${esc(S.name)}</h2><p class="mut">${esc(S.address)}${S.vatReg && S.vatNo ? '<br>VAT number ' + esc(S.vatNo) : ''}</p></div></div><div class="row" style="padding:8px 0"><span><b>${esc(C(v.client).name)}</b><br><span class="mut">${C(v.client).address ? esc(C(v.client).address) + '<br>' : ''}${dShort(v.date)}</span></span><span><b>${esc(v.inv)}</b></span></div>${lines(v)}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(tot(v))}</span></div>${S.vatReg ? `<div class="ln"><span>VAT included</span><span>${R(tot(v) * vr() / (1 + vr()))}</span></div>` : ''}${v.pays.some(p => p.how === 'Credit') ? `<div class="ln"><span>Less credit</span><span>-${R(sumBy(v.pays.filter(p => p.how === 'Credit'), p => p.amt))}</span></div>` : ''}${v.pays.some(p => p.how !== 'Credit') ? `<div class="ln"><span>Paid</span><span>${R(sumBy(v.pays.filter(p => p.how !== 'Credit'), p => p.amt))}</span></div>` : ''}<div class="ln"><span><b>${owes(v) ? 'Balance to pay' : 'Fully paid, thank you'}</b></span><span>${R(owes(v))}</span></div>${old ? `<div class="ln"><span>Still owing from before</span><span>${R(old)}</span></div><div class="ln" style="align-items:center"><span><b>Total to pay</b></span><span class="sum">${R(old + owes(v))}</span></div>${v.trade ? '<p class="mut">Please settle the older balance before the next order is delivered.</p>' : ''}` : ''}${owes(v) || old ? used.map(a => `<p class="mut" style="margin-top:8px"><b>${esc(a.name)}:</b> ${esc(a.bank)}</p>`).join('') : ''}${extraNotes(v).map(t => `<p class="mut" style="margin-top:8px">${esc(t)}</p>`).join('')}${byZ}</div><div class="two"><button class="btn hot" data-pdf="${v.id}">PDF invoice</button><button class="btn line" data-copyinv="${v.id}">Copy as message</button></div>`;
   },
   text: s => `${top_('Copy this message')}<textarea id="ct" style="min-height:220px;margin-top:12px" readonly>${esc(s.t)}</textarea>`,
@@ -479,6 +487,8 @@ const SH = {
   off: () => `${top_('Take the salon off?')}<p style="margin:12px 0 16px">${waiting || syncErr || pixWait ? `<b>Some changes or photos have not reached Google yet and would be lost.</b> ` : ''}The salon stays safe on its Google Sheet. This device goes back to the sample salon, and needs the key to open it again.</p><div class="two"><button class="btn line" data-close="1">Keep it here</button><button class="btn hot" data-resetnow="1">Take it off</button></div>`,
   sure: s => `${top_('Start again?')}<p style="margin:12px 0 16px">This removes everything you changed on this device and brings back the sample salon.</p><div class="two"><button class="btn line" data-close="1">Keep my changes</button><button class="btn hot" data-resetnow="1">Start again</button></div>`
 };
+const feeName = f => /^delivery$/i.test(f.n) ? 'Delivery' : `Delivery, ${f.n.toLowerCase()}`;
+const bigChips = a => `<p class="mut" style="margin-top:10px">The order is ${R(db.salon.freeOver)} or more.</p><div class="chips"><button class="chip" data-chargebig="0" ${press(chargeBig, false)}>Free delivery</button><button class="chip" data-chargebig="1" ${press(chargeBig, true)}>Charge ${R(a)}</button></div>`;
 const grps = () => db.services.length > 14 ? [...new Set(db.services.map(x => x.grp).filter(Boolean))] : [];
 const svcChip = (x, f) => `<button class="chip" data-svc="${esc(x.name)}" aria-pressed="${f.svc.includes(x.name)}">${esc(x.name)} ${R(x.price)}</button>`;
 function svcPick(f) {
@@ -601,11 +611,11 @@ document.addEventListener('click', e => {
   if (has('setting')) { readBook(); sheet.f.setOn = true; $('bSet').innerHTML = setBox(sheet.f); $('bA').focus(); return; }
   if (has('savebook')) return saveBook();
   if (has('saveclient')) { const name = $('cN').value.trim(); if (!name) return toast('Type the client’s name'); const twin = db.clients.find(c => c.id !== sheet.id && c.name.toLowerCase() === name.toLowerCase()); if (twin) return toast('There is already a client with that name'); const tr = !!$('cA'), dd = tr ? 0 : +$('cD').value, mm = tr ? 0 : +$('cM').value; if (!dd !== !mm || (dd && dd > new Date(2024, mm, 0).getDate())) return toast('Check the birthday'); let c = sheet.id && C(sheet.id); if (!c) { c = { id: 'c' + uid() }; db.clients.push(c); } Object.assign(c, { name, phone: $('cP') ? $('cP').value.trim() : c.phone, birthday: dd ? p2(mm) + '-' + p2(dd) : '', note: $('cO').value.trim(), ...(tr ? { trade: true, address: $('cA').value.trim() } : {}) }); save(); open({ k: 'client', id: c.id }); return toast('Client saved'); }
-  if (has('inv')) { const v = V(d.inv); if (!v.inv) { v.inv = db.salon.prefix + '-' + String(++db.lastInv).padStart(4, '0'); save(); } return open({ k: 'inv', id: v.id }); }
+  if (has('inv')) { const v = V(d.inv); if (!v.inv) { v.invd = today(); v.inv = db.salon.prefix + '-' + String(++db.lastInv).padStart(4, '0'); save(); } return open({ k: 'inv', id: v.id }); }
   if (has('pdf')) return sendPDF(V(d.pdf));
   if (has('nologo')) { saveSetup(); db.salon.logo = ''; save(); const y = scrollY; render(); scrollTo(0, y); return toast('Showing the salon’s initials'); }
   if (has('copyinv')) return copy(invText(V(d.copyinv)), 'Invoice copied. Paste it into WhatsApp');
-  if (has('remind')) { const v = V(d.remind), c = C(v.client); v.sent = 1; save(); render(); return copy(`Hi ${c.name.split(' ')[0]}, this is a reminder of your ${svcTxt(v).toLowerCase()} at ${db.salon.name} on ${dLong(v.date)} at ${hm(v.start)}. ${db.salon.policy}`, 'Reminder copied. Paste it into WhatsApp'); }
+  if (has('remind')) { const v = V(d.remind), t = remindTxt(v), c = C(v.client); if (cardToo(v)) c.bsent = v.date.slice(0, 4); v.sent = 1; save(); render(); return copy(t, 'Reminder copied. Paste it into WhatsApp'); }
   if (has('show')) { setShow(!show); return render(); }
   if (has('colour')) { db.salon.colour = d.colour; save(); document.documentElement.style.setProperty('--main', d.colour); return b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
   if (has('savesalon') || has('addacc')) { const er = saveSetup(); if (er) return toast(er); if (has('addacc')) { db.salon.accounts.push({ id: 'a' + uid(), name: 'New account', bank: '' }); save(); } render(); return toast(has('addacc') ? 'Account added. Give it a name' : 'Salon details saved'); }
@@ -725,18 +735,32 @@ function vTrade() {
   return back('Wholesale', '<button class="btn" data-newshop="1">New salon</button>') + `<p class="mut">Salons that buy from you at trade price. They stay on this page, out of the day book and the client list.</p><section class="card list">${shops().sort((a, b) => a.name.localeCompare(b.name)).map(c => { const s = cStats(c.id); return `<button class="item" data-client="${c.id}" style="grid-template-columns:minmax(0,1fr) auto"><span><b>${esc(c.name)}</b><small>${s.v.length} order${s.v.length === 1 ? '' : 's'}${s.v[0] ? ', last ' + dShort(s.v[0].date) : ''}</small></span>${s.owe ? `<span class="tag owe">Owes ${R(s.owe)}</span>` : '<span class="tag">Paid up</span>'}</button>`; }).join('') || '<p class="mut" style="padding:18px 0;text-align:center">Add the first salon that buys from you.</p>'}</section>`;
 }
 function remDay() { const d = [1, 2, 3, 4, 5, 6, 7].map(i => add(today(), i)).find(d => db.visits.some(v => v.date === d && isBk(v))); return d ? { d, l: db.visits.filter(v => v.date === d && isBk(v)).sort((a, b) => a.start - b.start) } : null; }
-const bdays = () => people().filter(c => c.birthday && c.birthday.slice(0, 2) === today().slice(5, 7)).sort((a, b) => a.birthday.localeCompare(b.birthday));
+let bmon = 0;
+const bYM = () => { const d = new Date(+today().slice(0, 4), +today().slice(5, 7) - 1 + bmon, 1, 12); return d.getFullYear() + '-' + p2(d.getMonth() + 1); };
+const bdays = ym => people().filter(c => c.birthday && c.birthday.slice(0, 2) === (ym || today()).slice(5, 7)).sort((a, b) => a.birthday.localeCompare(b.birthday));
+const waNum = v => { let d = String(v || '').trim(); const plus = /^(\+|00)/.test(d); d = d.replace(/\D/g, '').replace(/^00/, ''); return plus ? (d.length > 7 ? d : '') : /^0\d{9}$/.test(d) ? '27' + d.slice(1) : /^27\d{9}$/.test(d) ? d : /^[1-9]\d{8}$/.test(d) ? '27' + d : ''; };
+const cardUrl = () => db.salon.card ?? look().card ?? '', wishTpl = () => db.salon.wish || look().wish || 'Happy birthday, {name}! With love from {salon}, here is a gift for you: {gift} Reply to this message to book.\n{card}';
+const firstN = c => c.name.split(' ')[0], fillIn = (t, m) => t.replace(/\{(name|gift|card|salon)\}/g, (_, k) => m[k]).replace(/\n{3,}/g, '\n\n').trim();
+const wish = c => fillIn(wishTpl(), { name: firstN(c), gift: db.salon.gift, card: cardUrl(), salon: db.salon.name });
+const claimed = (c, y) => db.visits.some(v => v.client === c.id && v.date.slice(0, 4) === y && v.services.some(x => /birthday/i.test(x.name)));
+/* the reminder carries the card when the visit is in her birthday month, once a year */
+const cardToo = v => { const c = C(v.client), y = v.date.slice(0, 4); return !!(cardUrl() && c.birthday && c.birthday.slice(0, 2) === v.date.slice(5, 7) && c.bsent !== y && !claimed(c, y)); };
+const remindTxt = v => `Hi ${firstN(C(v.client))}, this is a reminder of your ${svcTxt(v).toLowerCase()} at ${db.salon.name} on ${dLong(v.date)} at ${hm(v.start)}. ${db.salon.policy}${cardToo(v) ? `\n\n🎂 It's your birthday month! Here is a little gift from us:\n${cardUrl()}` : ''}`;
+const waBtn = (kind, id, phone, txt, done) => waNum(phone) ? `<a class="chip" style="display:inline-grid;place-content:center;text-decoration:none;${done ? '' : 'background:#1FA855;border-color:#1FA855;color:#fff'}" href="https://wa.me/${waNum(phone)}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-wa="${kind}|${id}">${done ? 'Send again' : 'WhatsApp'}</a>` : '';
+document.addEventListener('click', e => { const a = e.target.closest('a[data-wa]'); if (!a) return; const [k, id] = a.dataset.wa.split('|'); setTimeout(() => { if (k === 'day') { const v = V(id), c = C(v.client); if (cardToo(v)) c.bsent = v.date.slice(0, 4); v.sent = 1; } else C(id).bsent = bYM().slice(0, 4); save(); const y = scrollY; render(); scrollTo(0, y); }, 300); });
 function vMsgs() {
-  const r = remDay(), y = today().slice(0, 4);
-  return back('Reminders') + `<section class="card"><h2>Appointments</h2>${r ? `<p class="mut" style="margin:6px 0">For ${esc(dLong(r.d))}. Copy a message and paste it into WhatsApp.</p>${r.l.map(v => `<div class="ln" style="align-items:center"><span>${hm(v.start)} ${esc(C(v.client).name)}<small class="mut" style="display:block">${esc(C(v.client).phone || 'No number yet')}</small></span><button class="chip" data-remind="${v.id}">${v.sent ? 'Copy again' : 'Copy'}</button></div>`).join('')}` : '<p class="mut" style="margin-top:8px">No bookings in the next week.</p>'}</section>
-  <section class="card"><h2>Birthdays in ${fmt(today(), { month: 'long' })}</h2><p class="mut" style="margin:6px 0">The gift: ${esc(db.salon.gift)}</p>${bdays().map(c => `<div class="ln" style="align-items:center"><span>${esc(c.name)}<small class="mut" style="display:block">${dShort('2024-' + c.birthday)}${c.bsent === y ? ', sent' : ''}</small></span><button class="chip" data-bday="${c.id}">${c.bsent === y ? 'Copy again' : 'Copy'}</button></div>`).join('') || '<p class="mut">No birthdays this month.</p>'}</section>`;
+  const r = remDay();
+  const ym = bYM(), by = ym.slice(0, 4), L = bdays(ym), row = (a, b, btn) => `<div class="ln" style="align-items:center"><span>${a}<small class="mut" style="display:block">${b}</small></span><span style="display:flex;gap:8px;flex:none">${btn}</span></div>`;
+  return back('Reminders') + `<section class="card"><h2>Appointments</h2>${r ? `<p class="mut" style="margin:6px 0">For ${esc(dLong(r.d))}. Tap WhatsApp, press send there, then come back for the next one.</p>${r.l.map(v => { const c = C(v.client); return row(`${hm(v.start)} ${esc(c.name)}`, `${esc(c.phone || 'No number yet')}${v.sent ? ', sent' : ''}${cardToo(v) ? ', with birthday card' : ''}`, waBtn('day', v.id, c.phone, remindTxt(v), v.sent) || `<button class="chip" data-remind="${v.id}">Copy</button>`); }).join('')}` : '<p class="mut" style="margin-top:8px">No bookings in the next week.</p>'}</section>
+  <section class="card"><div class="row"><h2>Birthdays in ${fmt(ym + '-01', { month: 'long' })}</h2><span style="display:flex;gap:8px"><button class="chip" data-bmon="-1" aria-label="Month before">‹</button><button class="chip" data-bmon="1" aria-label="Month after">›</button></span></div>${cardUrl() ? `<a href="${esc(cardUrl())}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:14px;margin:12px 0;color:inherit"><img alt="The birthday card" src="${esc(cardUrl().replace(/\/?$/, '/') + 'card.jpg')}" onerror="this.remove()" style="width:84px;border-radius:10px"><span><b>Your birthday card</b><small class="mut" style="display:block">It goes along in the message. Tap to see it.</small></span></a>` : `<p class="mut" style="margin:6px 0">The gift: ${esc(db.salon.gift)}</p>`}${L.map(c => row(esc(c.name), `${dShort('2024-' + c.birthday)}${claimed(c, by) ? ', gift used this year' : c.bsent === by ? ', sent' : ''}${waNum(c.phone) ? '' : ', no number yet'}`, waBtn('bday', c.id, c.phone, wish(c), c.bsent === by) || `<button class="chip" data-editclient="${c.id}">Add number</button>`)).join('') || '<p class="mut">No birthdays saved for this month.</p>'}</section>`;
 }
 function vSetup() {
   const S = db.salon, DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], f = (id, l, v, m) => `<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v)}" ${m || ''}></div>`;
   return back('Your salon') + `<section class="card"><h2>Name and look</h2><div class="row" style="justify-content:flex-start;gap:14px;margin-top:12px">${salonLogo(60)}<div><label class="btn line" for="sLogo" style="display:inline-grid;place-content:center;margin:0;white-space:nowrap;color:var(--main);font-size:16px">${S.logo ? 'Change logo' : 'Add a logo'}</label><input class="vh" id="sLogo" type="file" accept="image/*">${S.logo ? '<button class="rm" data-nologo="1">Use initials</button>' : '<p class="mut" style="margin-top:6px">No logo yet? The initials work fine.</p>'}</div></div>${f('sName', 'Salon name', S.name)}${f('sAddr', 'Address on invoices', S.address)}<label>Main colour</label><div class="chips">${COLOURS.map(([n, c]) => `<button class="sw" style="background:${c}" data-colour="${c}" aria-label="${n}" ${press(S.colour, c)}></button>`).join('')}</div><div class="two">${f('sPre', 'Invoice letters', S.prefix, 'maxlength="5"')}${f('sSty', 'Stylists', S.stylists.join(', '))}</div>${f('sHelp', 'Others who get tips', S.helpers.join(', '), 'placeholder="Helper, cleaner"')}</section>
   <section class="card"><h2>Hours</h2><div class="two">${f('sOp', 'Opens', hm(S.open).padStart(5, '0'), 'type="time"')}${f('sCl', 'Closes', hm(S.close).padStart(5, '0'), 'type="time"')}</div><label>Closed on</label><div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip" data-shutday="${d}" aria-pressed="${S.shut.includes(d)}">${DN[d]}</button>`).join('')}</div></section>
   <section class="card"><h2>Bank accounts</h2><p class="mut">Each product belongs to an account, so its money and costs stay apart.</p>${S.accounts.map((a, i) => `<label for="an${i}">${i ? 'Account ' + (i + 1) : 'Main account, for services'}</label><div class="two"><input id="an${i}" value="${esc(a.name)}" aria-label="Account name"><input id="ab${i}" value="${esc(a.bank)}" aria-label="Bank details"></div>`).join('')}<button class="rm" data-addacc="1" style="color:var(--main)">Add another account</button></section>
-  <section class="card"><h2>Rules</h2><div class="two">${f('sDel', 'Delivery fee (R)', S.delivery, 'inputmode="decimal"')}${f('sFree', 'Free delivery from (R)', S.freeOver, 'inputmode="decimal"')}${f('sFlo', 'Till float (R)', S.float, 'inputmode="decimal"')}</div>${f('sCat', 'Expense types', S.cats.join(', '))}${f('sGift', 'Birthday gift', S.gift)}<label for="sPol">Cancellation policy, used in reminders</label><textarea id="sPol">${esc(S.policy)}</textarea></section>
+  <section class="card"><h2>Delivery fees</h2><p class="mut">Leave a name empty to take that one off.</p>${[...fees(), { n: '', a: '' }].map((x, i) => `<div class="two" style="margin-top:8px"><input data-fn="${i}" value="${esc(x.n)}" placeholder="Another kind" aria-label="Kind of delivery"><input data-fa="${i}" value="${esc(x.a)}" placeholder="Fee (R)" inputmode="decimal" aria-label="Delivery fee in rand"></div>`).join('')}</section>
+  <section class="card"><h2>Rules</h2><div class="two">${f('sFree', 'Free delivery from (R)', S.freeOver, 'inputmode="decimal"')}${f('sFlo', 'Till float (R)', S.float, 'inputmode="decimal"')}</div>${f('sCat', 'Expense types', S.cats.join(', '))}${f('sGift', 'Birthday gift', S.gift)}${f('sCard', 'Link to your birthday card', cardUrl(), 'inputmode="url"')}<label for="sWish">Birthday message. The app fills in {name}, {gift}, {card} and {salon}</label><textarea id="sWish" style="min-height:190px">${esc(wishTpl())}</textarea><label for="sPol">Cancellation policy, used in reminders</label><textarea id="sPol">${esc(S.policy)}</textarea></section>
   <section class="card"><h2>VAT</h2><label>Is this salon registered for VAT?</label><div class="chips"><button class="chip" data-vatreg="" ${press(!!S.vatReg, false)}>Not registered</button><button class="chip" data-vatreg="1" ${press(!!S.vatReg, true)}>Registered</button></div><div class="two">${f('sVn', 'VAT number', S.vatNo)}${f('sVr', 'VAT rate (%)', money_(S.vatRate), 'inputmode="decimal"')}</div></section>
   <button class="btn hot wide" data-savesalon="1">Save salon details</button>
   <section class="card"><h2>This device</h2><p class="mut" style="margin:6px 0 12px">${canSave ? link ? 'This device is connected to the salon’s Google Sheet. Without signal it keeps your changes and sends them later.' : 'Your changes are saved in this browser only.' : 'This browser is not keeping changes, so they are lost when you close the page.'}</p>${link ? '<button class="btn line" data-unlink="1">Take this salon off this device</button></section>' : `<button class="btn" data-connect="1" style="margin-bottom:10px">Open a salon with its key</button><br><label class="btn line" for="sLoad" style="display:inline-grid;place-content:center;margin:0 0 10px;color:var(--main);font-size:16px">Load a salon file</label><input class="vh" id="sLoad" type="file" accept=".json,application/json"><br><button class="btn line" data-reset="1">Start again with the sample salon</button></section>`}`;
@@ -746,7 +770,7 @@ function saveSetup() {
   if (!(cl - op >= 60)) return 'Closing time must be at least an hour after opening';
   S.name = g('sName') || S.name; S.address = g('sAddr'); S.prefix = g('sPre').toUpperCase().replace(/[^A-Z0-9]/g, '') || S.prefix; S.open = op; S.close = cl;
   S.helpers = list('sHelp'); if (list('sSty').length) S.stylists = list('sSty'); if (!S.stylists.includes(who)) who = ''; if (list('sCat').length) S.cats = list('sCat');
-  S.vatNo = g('sVn'); { const v = num(g('sVr')); if (v > 0 && v < 50) S.vatRate = v; } S.delivery = num(g('sDel')); S.freeOver = num(g('sFree')); S.float = num(g('sFlo')); S.gift = g('sGift') || S.gift; S.policy = g('sPol');
+  S.vatNo = g('sVn'); { const v = num(g('sVr')); if (v > 0 && v < 50) S.vatRate = v; } { const l = [...document.querySelectorAll('[data-fn]')].map(e => ({ n: e.value.trim(), a: num(document.querySelector(`[data-fa="${e.dataset.fn}"]`).value) })).filter(x => x.n); if (l.length) { S.fees = l; S.delivery = l[0].a; } S.card = g('sCard'); S.wish = $('sWish').value.trim(); } S.freeOver = num(g('sFree')); S.float = num(g('sFlo')); S.gift = g('sGift') || S.gift; S.policy = g('sPol');
   S.accounts.forEach((a, i) => { a.name = g('an' + i) || a.name; a.bank = g('ab' + i); }); save(); return '';
 }
 
@@ -1155,14 +1179,15 @@ function bizTap(b, d) {
   if (has('count')) { const p = P(d.count); if (!/\d/.test($('ct-' + p.id).value)) return toast('Type how many are on the shelf'), true; const n = Math.round(num($('ct-' + p.id).value)), was = p.stock ?? n; db.counts.push({ date: today(), pid: p.id, from: was, to: n, cost: p.cost }); p.stock = n; p.counted = today(); save(); render(); toast(n === was ? `${p.name}: ${n}, correct` : `${p.name}: ${n}, ${Math.abs(n - was)} ${n < was ? 'short' : 'more'}`); return true; }
   if (has('newshop')) { open({ k: 'cform', trade: true }); return true; }
   if (has('neworder')) { if (blocked(d.neworder)) return true; forVisit = 't:' + d.neworder; basket = {}; quick = []; tab = 'sell'; close(); scrollTo(0, 0); return true; }
-  if (has('bday')) { const c = C(d.bday); c.bsent = today().slice(0, 4); save(); render(); copy(`Happy birthday, ${c.name.split(' ')[0]}! With love from ${db.salon.name}, here is a gift for you: ${db.salon.gift} Reply to this message to book.`, 'Birthday message copied. Paste it into WhatsApp'); return true; }
+  if (has('bmon')) { bmon += +d.bmon; const y = scrollY; render(); scrollTo(0, y); return true; }
   if (has('shutday')) { const n = +d.shutday, l = db.salon.shut, i = l.indexOf(n); if (i < 0) l.push(n); else l.splice(i, 1); save(); b.setAttribute('aria-pressed', i < 0); return true; }
   if (has('vatreg')) { const er = saveSetup(); if (er) return toast(er), true; db.salon.vatReg = !!d.vatreg; save(); const y = scrollY; render(); scrollTo(0, y); return true; }
   if (has('savecash')) { const v = $('kC').value.trim(); if (!v) return toast('Type what you counted'), true; db.cashups[today()] = { counted: num(v), expected: +d.savecash }; save(); open(sheet); toast(cashTxt(db.cashups[today()])); return true; }
   if (has('quick')) { open({ k: 'quick' }); return true; }
   if (has('savequick')) { const n = $('qN').value.trim(), p = num($('qP').value); if (!n || !(p > 0)) return say('Type a name and a price.'), true; quick.push({ name: n, price: p, acc: sheet.f.acc }); close(); return true; }
   if (has('unquick')) { quick.splice(+d.unquick, 1); if (!nBasket()) close(); else open(sheet); return true; }
-  if (has('deliver')) { deliver = d.deliver === '1'; open(sheet); return true; }
+  if (has('deliver')) { deliver = d.deliver; chargeBig = false; open(sheet); bar(); return true; }
+  if (has('chargebig')) { chargeBig = d.chargebig === '1'; open(sheet); bar(); return true; }
   if (has('rmitem')) { const v = V(sheet.id), i = v.items[+d.rmitem]; if (r2(tot(v) - i.qty * i.price) < paid(v) - .004) return toast('It is already paid. Remove the payment first'), true; v.items.splice(+d.rmitem, 1); shelf([i], 1); if (!v.items.length && !v.services.length) { db.visits.splice(db.visits.indexOf(v), 1); save(); close(); return toast('Sale removed'), true; } save(); open(sheet); return toast(`${i.name} taken off`), true; }
   return false;
 }
@@ -1254,11 +1279,197 @@ function invoicePDF(v) {
   const img = /^data:image\/jpeg/.test(S.logo) && S.logoW ? { w: S.logoW, h: S.logoH, bin: atob(S.logo.split(',')[1]) } : null;
   return pdfFile(pages.map(q => q.join('\n')), img, `Invoice ${v.inv}, ${S.name}`);
 }
+/* ---------- a salon's own invoice, fees and birthday card ----------
+   Ultimate Hair and Beauty keeps the invoice Cháney approved in Salon Book, line for line: salon money and Icon money each with its own bank details. */
+const LOOKS = { uhb: { fits: S => S.prefix === 'UHB' && /^ultimate hair/i.test(S.name), pages: v => uhbPages(v), pdf: v => uhbPDF(v), ready: () => uhbReady(),
+  fees: [{ n: 'Close by', a: 55 }, { n: 'Delivery', a: 75 }, { n: 'Courier', a: 100 }], card: 'https://bertus-mrs.github.io/salonbook/bday/',
+  wish: 'Happy birthday month, {name}! 🎂🎉\n\nHere is a little gift from us 💕\n{card}\n\nYour FREE Micromist treatment is valid during your birthday month. Just mention it when you book.\n\nWith love,\nChaney – {salon}' } };
+const look = () => Object.values(LOOKS).find(x => x.fits(db.salon)) || {};
+const ownInv = () => !db.salon.vatReg && look().pages ? look() : null; /* a VAT invoice needs the VAT lines, so then the standard one is used */
+const isDel = i => !!i.del || (!!i.fee && /^delivery/i.test(i.name));
+const c2 = r2, fmtD = d => new Date(d + 'T12:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' }), money = n => 'R ' + r2(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const uhbLines = (t, brk, glue) => /\n/.test(t) ? String(t).split('\n').map(x => x.trim()).filter(Boolean) : String(t || '').split(/,\s*/).filter(Boolean).reduce((a, x) => { if (a.length && !brk.test(x)) a[a.length - 1] += glue(x) + x; else a.push(x); return a; }, []);
+const uhbDet = t => uhbLines(t, /:/, x => /^[+\d][\d ]{7,}$/.test(x) ? '  ' : ', '), uhbBank = t => uhbLines(t, /^acc/i, () => '  ·  ');
+const uhbOlder = v => v.client ? db.visits.filter(x => x.client === v.client && x.id !== v.id && x.date <= (v.invd || v.date) && late(x)) : [];
+const uhbPromo = (v, i) => { const p = v.trade && P(i.pid), m = p && p.dealQ && r2(i.price) === r2(p.dealP) && [...(v.note || '').matchAll(/Promo price \((\d+)\+ ([^)]*)\)/g)].find(x => i.name.includes(x[2].replace(/ tints$/, ''))); return i.promo ? ` · promo (${i.promo})` : m ? ` · promo (${m[1]}+ ${m[2]})` : ''; };
+const uhbRows = v => [...(v.services.length ? [{ line: 'Salon', kind: 'svc', name: v.services.map(x => x.name).join(' + '), stylist: v.stylist, qty: 1, amount: r2(sumBy(v.services, x => x.price)) }] : []),
+  ...['a1', 'a2'].flatMap(a => v.items.filter(i => (i.acc === 'a2' ? 'a2' : 'a1') === a).map(i => ({ line: a === 'a2' ? 'Icon' : 'Salon', kind: 'prod', name: isDel(i) ? 'Delivery fee' : i.name + uhbPromo(v, i), qty: i.qty, amount: r2(i.qty * i.price) })))];
+const IH = { logo: new Image(), icon: new Image() }; let uhbP = null;
+const ihReady = im => im.complete && im.naturalWidth > 0;
+function uhbReady() {
+  if (uhbP) return uhbP;
+  const pic = (im, u) => new Promise(ok => { im.onload = ok; im.onerror = ok; im.src = u; }), font = (n, w) => new FontFace(n, `url(uhb/${n.toLowerCase()}-${w}.woff2)`, { weight: String(w) }).load().then(f => document.fonts.add(f)).catch(() => {});
+  return uhbP = Promise.all([pic(IH.logo, 'uhb/logo.png'), pic(IH.icon, 'uhb/icon.png'), font('IHC', 400), font('IHC', 700), font('IHQ', 500), font('IHQ', 700)]).then(() => { if (!ihReady(IH.logo)) uhbP = null; });
+}
+async function showInv() {
+  const b = $('ivp'), o = ownInv(); if (!b || !o) return; const id = sheet.id; await o.ready(); if (!b.isConnected || !sheet || sheet.id !== id) return;
+  b.innerHTML = ''; o.pages(V(id)).pages.forEach((cv, i) => { cv.style.cssText = 'display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;margin-bottom:10px'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `Invoice ${V(id).inv}, page ${i + 1}`); b.append(cv); });
+}
+function uhbPages(v) {
+  const MM = 72 / 25.4, W = 595.28, H = 841.89, K = 2.5, M = 18 * MM, LIMIT = H - 34 * MM;
+  const INK = '#261e2e', LAV = '#968acc', LAVBG = '#f3f0fa', GREY = '#70687a', RULE = '#ded8ec';
+  const S = db.salon, cl = v.client ? C(v.client) : null, rec = { no: v.inv, date: v.invd || v.date, client: cl ? cl.name : 'Walk-in' }, det = [S.name.replace(/ and /i, ' & '), ...uhbDet(S.address)], lines = uhbRows(v);
+  const shortD = d => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+  const pages = []; let c, y;
+  const T = (x, yy, s, fam, wt, size, col, align) => {
+    c.font = `${wt} ${size}px ${fam === 'C' ? 'IHC, Georgia, serif' : 'IHQ, Helvetica, Arial, sans-serif'}`;
+    c.fillStyle = col || INK; c.textAlign = align || 'left'; c.textBaseline = 'alphabetic'; c.fillText(String(s), x, yy);
+  };
+  const fit = (s, max, fam, wt, size) => { s = String(s); c.font = `${wt} ${size}px ${fam === 'C' ? 'IHC, Georgia, serif' : 'IHQ, Helvetica, Arial, sans-serif'}`; if (c.measureText(s).width <= max) return s; while (s.length > 3 && c.measureText(s + '…').width > max) s = s.slice(0, -1); return s.trim() + '…'; };
+  const wrap2 = (s, max) => { s = String(s); c.font = '500 9.5px IHQ, Helvetica, Arial, sans-serif'; if (c.measureText(s).width <= max) return [s]; const w = s.split(' '); let a = ''; while (w.length && c.measureText((a ? a + ' ' : '') + w[0]).width <= max) a = (a ? a + ' ' : '') + w.shift(); if (!a) a = w.shift(); return [a, fit(w.join(' '), max, 'Q', 500, 9.5)].filter(Boolean); };
+  const Ln = (x1, y1, x2, y2, col, w) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+  const RR = (x, yy, w, h, r, col) => { c.fillStyle = col; c.beginPath(); if (c.roundRect) c.roundRect(x, yy, w, h, r); else c.rect(x, yy, w, h); c.fill(); };
+  const newPage = () => {
+    const cv = document.createElement('canvas'); cv.width = Math.round(W * K); cv.height = Math.round(H * K);
+    c = cv.getContext('2d'); c.scale(K, K); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    c.fillStyle = LAV; c.fillRect(0, 0, W, 6); c.fillRect(0, H - 4, W, 4);
+    T(W / 2, H - 16 * MM, 'Thank you for visiting ' + det[0].replace(/ and /i, ' & '), 'C', 400, 11, INK, 'center');
+    T(W / 2, H - 11 * MM, 'Professional salon products  ·  Icon & Pure Envy Hair Cosmetics', 'Q', 500, 8, GREY, 'center');
+    T(W / 2, H - 6.5 * MM, 'Zoetra Salon', 'Q', 500, 6.5, '#a39cab', 'center');
+    pages.push(cv);
+  };
+  const contPage = () => { newPage(); T(M, 16 * MM, det[0], 'C', 700, 11, INK); T(W - M, 16 * MM, `Invoice ${rec.no} · continued`, 'Q', 500, 9, GREY, 'right'); Ln(M, 20 * MM, W - M, 20 * MM, RULE, 0.8); y = 32 * MM; };
+
+  /* header */
+  newPage();
+  const lw = 56 * MM, lh = lw * (ihReady(IH.logo) ? IH.logo.naturalHeight / IH.logo.naturalWidth : 1.0625);
+  if (ihReady(IH.logo)) c.drawImage(IH.logo, M - 2 * MM, 14 * MM, lw, lh); else T(M, 34 * MM, det[0], 'C', 700, 20, INK);
+  const xr = W - M;
+  T(xr, 26 * MM, 'INVOICE', 'C', 400, 30, INK, 'right');
+  let hy = 34 * MM;
+  for (const [a, b] of [['Invoice no.', rec.no], ['Date', fmtD(rec.date)]]) { T(xr - 34 * MM, hy, a, 'Q', 500, 9, GREY); T(xr, hy, b, 'Q', 700, 9.5, INK, 'right'); hy += 5.2 * MM; }
+  hy += 4 * MM;
+  det.slice(0, 6).forEach((l, i) => { T(xr, hy, l, 'Q', i ? 500 : 700, 9, i ? GREY : INK, 'right'); hy += 4.6 * MM; });
+  hy += 3 * MM;
+  T(xr, hy, 'OFFICIAL STOCKIST OF', 'Q', 500, 6.5, GREY, 'right');
+  const iw = 40 * MM, ih = iw * (ihReady(IH.icon) ? IH.icon.naturalHeight / IH.icon.naturalWidth : 0.3875);
+  if (ihReady(IH.icon)) c.drawImage(IH.icon, xr - iw, hy + 2 * MM, iw, ih);
+  y = Math.max(14 * MM + lh, hy + 2 * MM + ih) + 7 * MM;
+  Ln(M, y, W - M, y, RULE, 0.8);
+
+  /* client */
+  y += 8 * MM; T(M, y, 'INVOICE TO', 'Q', 500, 7.5, LAV);
+  y += 5.5 * MM; T(M, y, rec.client, 'Q', 700, 12, INK);
+  if (cl && cl.phone) { y += 5 * MM; T(M, y, cl.phone, 'Q', 500, 9, GREY); }
+  const addr = cl && cl.address ? String(cl.address).split(/\n/).map(x => x.trim()).filter(Boolean).slice(0, 5) : [];
+  if (addr.length) { y += 6.5 * MM; T(M, y, 'DELIVER TO', 'Q', 500, 7, LAV); for (const a of addr) { y += 4.6 * MM; T(M, y, a, 'Q', 500, 9, INK); } }
+  y += 12 * MM;
+
+  /* sections */
+  const cols = [M + 3 * MM, W - M - 62 * MM, W - M - 33 * MM, W - M - 3 * MM];
+
+  /* outstanding balance: this client's earlier unpaid lines (opening balance, older invoices) up to the invoice date */
+  const prev = r2(sumBy(uhbOlder(v), owes)), thisDue = owes(v);
+  if (prev > 0) {
+    RR(M, y - 6.2 * MM, W - 2 * M, 10 * MM, 2 * MM, LAVBG);
+    T(cols[0], y, 'Outstanding balance', 'C', 700, 10.5, INK);
+    c.font = '700 10.5px IHC, Georgia, serif'; T(cols[0] + c.measureText('Outstanding balance').width + 3 * MM, y, 'brought forward', 'Q', 500, 8, GREY);
+    T(cols[3], y, 'AMOUNT', 'Q', 500, 7.5, GREY, 'right');
+    y += 11 * MM;
+    T(cols[0], y, 'Unpaid balance from previous invoices', 'Q', 500, 9.5, INK); T(cols[3], y, money(prev), 'Q', 500, 9.5, INK, 'right');
+    y += 7 * MM; Ln(M + 3 * MM, y - 4 * MM, W - M - 3 * MM, y - 4 * MM, RULE, 0.4);
+    const RED = '#c02626', PINK = '#fdecec', ship = lines.some(x => x.line === 'Icon');
+    const head = ship ? 'PAYMENT REQUIRED BEFORE DELIVERY' : 'PREVIOUS BALANCE OUTSTANDING';
+    const body = !ship ? `Please settle the outstanding balance of ${money(prev)} together with this invoice.`
+      : thisDue > 0 ? `The outstanding balance of ${money(prev)} must be paid in full before this order (${money(thisDue)}) can be delivered.`
+      : `The outstanding balance of ${money(prev)} must be paid in full before this order can be delivered.`;
+    RR(M, y - 1 * MM, W - 2 * M, 16 * MM, 2 * MM, PINK); RR(M, y - 1 * MM, 1.6 * MM, 16 * MM, 0.8 * MM, RED);
+    T(M + 5 * MM, y + 4.6 * MM, head, 'Q', 700, 8, RED);
+    T(M + 5 * MM, y + 10.4 * MM, fit(body, W - 2 * M - 9 * MM, 'Q', 700, 8.8), 'Q', 700, 8.8, RED);
+    y += 15 * MM + 12 * MM;
+  }
+  const secHead = (title, sub) => {
+    RR(M, y - 6.2 * MM, W - 2 * M, 10 * MM, 2 * MM, LAVBG);
+    T(cols[0], y, title, 'C', 700, 10.5, INK);
+    if (sub) { c.font = '700 10.5px IHC, Georgia, serif'; T(cols[0] + c.measureText(title).width + 3 * MM, y, sub, 'Q', 500, 8, GREY); }
+    T(cols[1], y, 'QTY', 'Q', 500, 7.5, GREY, 'center'); T(cols[2], y, 'PRICE', 'Q', 500, 7.5, GREY, 'right'); T(cols[3], y, 'AMOUNT', 'Q', 500, 7.5, GREY, 'right');
+    y += 11 * MM;
+  };
+  const groups = [['Salon', lines.filter(x => x.line === 'Salon')], ['Icon', lines.filter(x => x.line === 'Icon')]].filter(g => g[1].length);
+  const parts = [];
+  for (const [L, ls] of groups) {
+    const title = L === 'Icon' ? 'Icon & Pure Envy products' : ls.every(x => x.kind === 'svc') ? 'Salon services' : 'Salon services & products';
+    const sub = L === 'Icon' && v.trade ? 'wholesale prices' : '';
+    if (y + 28 * MM > LIMIT) contPage();
+    secHead(title, sub);
+    let tot = 0;
+    for (const x of ls) {
+      const dl = wrap2(x.name, cols[1] - cols[0] - 12 * MM), note = x.kind === 'svc' ? (x.stylist || '') : '', q = x.qty || 1;
+      const h = (7 + (dl.length - 1) * 4.4 + (note ? 3.2 : 0)) * MM;
+      if (y + h > LIMIT) { contPage(); secHead(title, 'continued'); }
+      dl.forEach((l, k) => T(cols[0], y + k * 4.4 * MM, l, 'Q', 500, 9.5, INK));
+      if (note) T(cols[0], y + ((dl.length - 1) * 4.4 + 4.2) * MM, note, 'Q', 500, 7.5, GREY);
+      T(cols[1], y, q, 'Q', 500, 9.5, INK, 'center'); T(cols[2], y, money(x.amount / q), 'Q', 500, 9.5, INK, 'right'); T(cols[3], y, money(x.amount), 'Q', 500, 9.5, INK, 'right');
+      y += h; Ln(M + 3 * MM, y - 4 * MM, W - M - 3 * MM, y - 4 * MM, RULE, 0.4);
+      tot += x.amount;
+    }
+    if (L === 'Icon' && (v.free || /\bDelivered\b/.test(v.note || '')) && !v.items.some(isDel)) T(cols[0], y, 'Delivery: free (orders of R1 500 and more)', 'Q', 500, 8, GREY);
+    T(cols[2], y, 'Subtotal', 'Q', 500, 9, GREY, 'right'); T(cols[3], y, money(tot), 'Q', 700, 10, INK, 'right');
+    parts.push([L, title]); y += 13 * MM;
+  }
+
+  /* payments received against these lines */
+  const pm = {}, addP = (by, d, a) => { const k = by + '|' + d; pm[k] = r2((pm[k] || 0) + a); };
+  for (const p of v.pays) addP(p.how, p.date, p.amt);
+  const carry = Math.max(0, crOf(v)); let left = carry; for (const x of db.credits) if (x.visit === v.id && x.amt > 0 && left > 0) { const a = Math.min(left, x.amt); addP(x.how, x.date, a); left = r2(left - a); }
+  const pays = Object.entries(pm).map(([k, a]) => ({ by: k.split('|')[0], d: k.split('|')[1], a }));
+  const total = lines.reduce((a, x) => a + x.amount, 0), paid = pays.reduce((a, p) => a + p.a, 0) - carry, bal = Math.round((total - paid) * 100) / 100;
+  const banks = parts.map(([L, title]) => [title, uhbBank(acc(L === 'Icon' ? 'a2' : 'a1').bank)]);
+  const needPay = 6 * MM + banks.reduce((a, b) => a + 7.4 * MM + b[1].length * 4.2 * MM, 0) + 2 * MM, needTot = (pays.length + 1 + (carry > 0 ? 1 : 0)) * 6.5 * MM + 12 * MM + (prev > 0 ? 10 * MM : 0);
+  const due = Math.round((bal + prev) * 100) / 100;
+  if (y + Math.max(needPay, needTot) > LIMIT + 8 * MM) contPage();
+
+  /* totals (right) */
+  const bx = W - M - 78 * MM; let ty = y;
+  if (prev > 0) {
+    T(bx + 4 * MM, ty, 'Previous balance', 'Q', 500, 9.5, GREY); T(W - M - 3 * MM, ty, money(prev), 'Q', 500, 9.5, GREY, 'right'); ty += 5.6 * MM;
+    T(bx + 4 * MM, ty, 'This invoice', 'Q', 500, 9.5, GREY); T(W - M - 3 * MM, ty, money(total), 'Q', 500, 9.5, GREY, 'right'); ty += 3.6 * MM;
+    Ln(bx + 4 * MM, ty, W - M - 3 * MM, ty, RULE, 0.6); ty += 6.6 * MM;
+  }
+  T(bx + 4 * MM, ty, 'Total', 'Q', 700, 11, INK); T(W - M - 3 * MM, ty, money(total + prev), 'Q', 700, 11, INK, 'right'); ty += 6.5 * MM;
+  for (const p of pays) { T(bx + 4 * MM, ty, p.by === 'Credit' ? `Less credit on account (${shortD(p.d)})` : `Paid (${p.by}, ${shortD(p.d)})`, 'Q', 500, 9, GREY); T(W - M - 3 * MM, ty, '- ' + money(p.a), 'Q', 500, 9.5, INK, 'right'); ty += 6.5 * MM; }
+  if (carry > 0) { T(bx + 4 * MM, ty, 'Kept as credit for next time', 'Q', 700, 9, INK); T(W - M - 3 * MM, ty, money(carry), 'Q', 700, 9.5, INK, 'right'); ty += 6.5 * MM; }
+  RR(bx, ty - 5.5 * MM, 78 * MM, 11 * MM, 2 * MM, due > 0 ? INK : LAV);
+  T(bx + 4 * MM, ty + 1.3 * MM, due > 0 ? 'Balance due' : 'Paid in full', 'Q', 700, 10.5, '#fff');
+  T(W - M - 3 * MM, ty + 1.3 * MM, money(Math.max(due, 0)), 'Q', 700, 12, '#fff', 'right');
+
+  /* how to pay (left) */
+  let py = y; T(M, py, 'HOW TO PAY', 'Q', 500, 7.5, LAV); py += 6 * MM;
+  for (const [title, bl] of banks) { T(M, py, title, 'Q', 700, 8.5, INK); py += 4.4 * MM; for (const l of bl) { T(M, py, fit(l, bx - M - 6 * MM, 'Q', 500, 8.5), 'Q', 500, 8.5, GREY); py += 4.2 * MM; } py += 3 * MM; }
+  T(M, py, 'Reference: ' + rec.client, 'Q', 700, 8.5, INK);
+
+  if (pages.length > 1) pages.forEach((cv, i) => { c = cv.getContext('2d'); T(W - M, H - 11 * MM, `Page ${i + 1} of ${pages.length}`, 'Q', 500, 7.5, GREY, 'right'); });
+  return { pages, W, H };
+}
+function uhbPDF(v) {
+  const { pages, W, H } = uhbPages(v);
+  const imgs = pages.map(cv => { const b = atob(cv.toDataURL('image/jpeg', 0.9).split(',')[1]); return Uint8Array.from(b, ch => ch.charCodeAt(0)); });
+  return imagePDF(imgs, pages[0].width, pages[0].height, W, H);
+}
+function imagePDF(imgs, pw, ph, W, H) {
+  const enc = new TextEncoder(), parts = [], off = []; let len = 0;
+  const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (i, body, stream) => { off[i] = len; put(`${i} 0 obj\n${body}\n`); if (stream) { put('stream\n'); put(stream); put('\nendstream\n'); } put('endobj\n'); };
+  put('%PDF-1.4\n%âã\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${imgs.map((_, k) => `${3 + k * 3} 0 R`).join(' ')}] /Count ${imgs.length} >>`);
+  imgs.forEach((im, k) => {
+    const p = 3 + k * 3, cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R >>`);
+    obj(p + 1, `<< /Length ${cs.length} >>`, cs);
+    obj(p + 2, `<< /Type /XObject /Subtype /Image /Width ${pw} /Height ${ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.length} >>`, im);
+  });
+  const n = 3 + imgs.length * 3, x = len;
+  put(`xref\n0 ${n}\n0000000000 65535 f \n` + off.slice(1, n).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`);
+  const out = new Uint8Array(len); let o = 0; for (const b of parts) { out.set(b, o); o += b.length; } return out;
+}
+
 /* hand the file over: inside Claude through its own save, on its own web address through the phone's share menu */
 let saver = null; const inClaude = !!(window.claude && window.claude.use);
 const saverP = inClaude ? window.claude.use('downloads').then(x => saver = x).catch(() => null) : Promise.resolve(null);
 async function sendPDF(v) {
-  const name = `Invoice ${v.inv} ${C(v.client).name}`.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() + '.pdf', blob = new Blob([invoicePDF(v)], { type: 'application/pdf' });
+  const own = ownInv(); if (own) await own.ready();
+  const name = `Invoice ${v.inv} ${C(v.client).name}`.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() + '.pdf', blob = new Blob([own ? own.pdf(v) : invoicePDF(v)], { type: 'application/pdf' });
   if (inClaude) {
     const s = saver || await Promise.race([saverP, new Promise(r => setTimeout(r, 5000))]);
     if (!s) return toast('The PDF cannot be saved in this view. Copy the message instead');
@@ -1280,7 +1491,7 @@ const needBy = id => {
   const m = {}, put = (a, n) => { m[a] = r2((m[a] || 0) + n); };
   if (id.startsWith('shop:')) { const c = id.slice(5); shopOrders(c).forEach(v => leftBy(v).forEach(([a, n]) => put(a, n))); return { client: c, m }; }
   const v = V(id === 'basket' ? forVisit : id); if (v) leftBy(v).forEach(([a, n]) => put(a, n));
-  if (id === 'basket') { Object.entries(basket).forEach(([p, n]) => put(P(p).acc, priceOf(P(p), n) * n)); quick.forEach(x => put(x.acc, x.price)); if (feeNow()) put((P(Object.keys(basket)[0]) || quick[0]).acc, feeNow()); }
+  if (id === 'basket') { Object.entries(basket).forEach(([p, n]) => put(P(p).acc, priceOf(P(p), n) * n)); quick.forEach(x => put(x.acc, x.price)); if (feeNow()) put(feeAcc(), feeNow()); const fd = feeDrop(); if (fd) put(fd.acc, -dropAmt()); }
   return { client: v ? v.client : forVisit.startsWith('t:') ? forVisit.slice(2) : '', m };
 };
 const crUse = id => { const x = needBy(id); return r2(Object.entries(x.m).reduce((t, [a, n]) => t + Math.min(n, Math.max(0, crBal(x.client, a))), 0)); };
@@ -1312,10 +1523,11 @@ function putExtra(v, what, who_, amt, how) {
 }
 /* turn the basket into a sale, or add it to the visit */
 function ringUp() {
-  const T = isTrade(), rows = [...Object.entries(basket).map(([pid, n]) => { const p = P(pid); move(p, -n); return { pid, name: p.name, qty: n, price: priceOf(p, n), acc: p.acc, cost: p.cost }; }), ...quick.map(x => ({ pid: '', name: x.name, qty: 1, price: x.price, acc: x.acc, cost: 0 }))], fee = feeNow(); if (fee) rows.push({ pid: '', name: 'Delivery', qty: 1, price: fee, acc: rows[0].acc, cost: 0, fee: 1 });
+  const T = isTrade(), rows = [...Object.entries(basket).map(([pid, n]) => { const p = P(pid); move(p, -n); return { pid, name: p.name, qty: n, price: priceOf(p, n), acc: p.acc, cost: p.cost, ...(T && p.dealQ && p.dealP && n >= p.dealQ ? { promo: p.dealQ + '+' } : {}) }; }), ...quick.map(x => ({ pid: '', name: x.name, qty: 1, price: x.price, acc: x.acc, cost: 0 }))], fee = feeNow(), kind = feeOf(), gone = feeDrop(), free = !!gone || (!!kind && !hadFee() && !fee); if (fee) rows.push({ pid: '', name: feeName(kind), qty: 1, price: fee, acc: feeAcc(), cost: 0, fee: 1, del: 1 });
   const shop = forVisit.startsWith('t:') ? forVisit.slice(2) : ''; let v = V(forVisit); if (!v) { v = { id: 'v' + uid(), date: today(), start: null, mins: 0, client: shop, ...(T ? { trade: true } : {}), ...(me ? { by: me } : {}), stylist: '', services: [], items: [], pays: [], formula: '', note: '' }; db.visits.push(v); }
+  if (gone) v.items.splice(v.items.indexOf(gone), 1); if (free) v.free = 1; else if (fee) delete v.free;
   for (const i of rows) { const e = i.pid && v.items.find(x => x.pid === i.pid && x.price === i.price); if (e) e.qty += i.qty; else v.items.push(i); }
-  basket = {}; quick = []; deliver = false; forVisit = ''; return v;
+  basket = {}; quick = []; deliver = ''; chargeBig = false; forVisit = ''; return v;
 }
 const crBox = c => { const ev = [...db.credits.filter(x => x.client === c.id).map(x => [x.date, x.amt < 0 ? `Paid back, ${x.how}` : `Paid too much, ${x.how}`, x.amt]), ...db.visits.filter(v => v.client === c.id).flatMap(v => v.pays.filter(p => p.how === 'Credit').map(p => [p.date, 'Used', -p.amt]))].sort((a, b) => a[0].localeCompare(b[0])), b = crBal(c.id); return !ev.length ? '' : `<section class="crbox"><div class="ln" style="align-items:center"><b>Credit</b><span class="sum">${R(b)}</span></div>${ev.map(([d, t, a]) => `<div class="ln"><span>${dShort(d)}: ${esc(t)}</span><span>${a > 0 ? '+' : ''}${R(a)}</span></div>`).join('')}${b > 0 && !me ? `<button class="rm" style="color:#14522a" data-payback="${c.id}">Pay it back</button>` : ''}</section>`; };
 function vTips() {
@@ -1375,7 +1587,7 @@ const hash = p => { let h = 2166136261; for (let i = 0; i < 3000; i++) for (cons
 let tries = 0, waitTill = 0;
 function become(n) {
   me = n; try { n ? localStorage.setItem(MEKEY, n) : localStorage.removeItem(MEKEY); } catch (e) {}
-  setShow(false); picked.clear(); basket = {}; quick = []; deliver = false; forVisit = ''; who = ''; cq = ''; q = ''; drill = ''; pg = ''; tab = 'today'; sub = 'day'; day = today();
+  setShow(false); picked.clear(); basket = {}; quick = []; deliver = ''; chargeBig = false; forVisit = ''; who = ''; cq = ''; q = ''; drill = ''; pg = ''; tab = 'today'; sub = 'day'; day = today();
   sheet = null; if ($('sheet').open) close(); trail = [{ key: 'today|day||', tab: 'today', pg: '', sub: 'day', y: 0 }]; render(); scrollTo(0, 0);
   toast(n ? `You now see what ${n} sees` : 'You are the owner again');
 }
@@ -1425,7 +1637,7 @@ setInterval(() => { if (tab === 'today' && !$('sheet').open) render(); }, 60000)
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => { if (sheet && sheet.k === 'book') readBook(); if (sheet && sheet.f && sheet.k !== 'book') readBiz(); return { tab, sub, day, who, basket, quick, deliver, forVisit, pg, mon, biz: sheet && ['exp', 'bill', 'prod'].includes(sheet.k) ? { ...sheet, photo: undefined } : null, book: sheet && sheet.k === 'book' ? sheet : null }; });
 (async () => { try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('zsalontest-photo-'))) { const b = db.bills.find(x => x.id === k.slice(17)), data = localStorage.getItem(k); if (b && data) { const id = 'ph' + uid(); await Pix.put({ id, data, name: `${b.date} ${b.supplier} ${b.no}`, month: b.date.slice(0, 7), up: 0 }); b.photos = [...(b.photos || []), id]; save(); } localStorage.removeItem(k); } } catch (e) {} sendPix(); })();
-const start = s => { s = s || {}; tab = s.tab || tab; sub = s.sub || sub; day = s.day || day; who = s.who || ''; basket = s.basket || {}; forVisit = s.forVisit || ''; quick = s.quick || []; deliver = !!s.deliver; pg = s.pg || ''; mon = s.mon || mon; if (tab === 'more' && pg) trail.push({ key: 'more|||', tab: 'more', pg: '', sub, y: 0 }); render(); if (s.book) open(s.book); else if (s.biz) open(s.biz); else if (location.hash === '#connect' && !link) open({ k: 'key' }); };
+const start = s => { s = s || {}; tab = s.tab || tab; sub = s.sub || sub; day = s.day || day; who = s.who || ''; basket = s.basket || {}; forVisit = s.forVisit || ''; quick = s.quick || []; deliver = typeof s.deliver === 'string' ? s.deliver : ''; pg = s.pg || ''; mon = s.mon || mon; if (tab === 'more' && pg) trail.push({ key: 'more|||', tab: 'more', pg: '', sub, y: 0 }); render(); if (s.book) open(s.book); else if (s.biz) open(s.biz); else if (location.hash === '#connect' && !link) open({ k: 'key' }); };
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
 }
 </script>
