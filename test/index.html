@@ -255,11 +255,12 @@ const soon = ms => { if (!link) return; clearTimeout(syncT); syncT = setTimeout(
 async function sync() {
   if (!link || syncing) return; syncing = true; const L = link; let again = 0;
   try {
-    const ops = changes(); waiting = ops.length; ban();
-    if (ops.filter(o => o.j == null).length > 40) { syncErr = 'Too many deletions at once, so nothing was sent'; return; }
+    let ops = changes(); waiting = ops.length; ban(); const meant = new Set(L.meant || []); let lot = 0;
+    ops = ops.filter(o => o.j != null || !meant.has(o.k) || ++lot <= 30);
+    if (ops.filter(o => o.j == null && !meant.has(o.k)).length > 40 - Math.min(lot, 30)) { syncErr = 'Too many deletions at once, so nothing was sent'; return; }
     const r = await ask({ since: L.rev, ops }); if (link !== L) return;
     if (!r.ok) { syncErr = r.error === 'key' ? 'The salon key has changed' : 'Not saved to the Sheet yet'; again = r.error === 'key' ? 0 : 15000; return; }
-    ops.forEach(o => { if (o.j == null) delete L.base[o.k]; else L.base[o.k] = mark(o.j); });
+    if (L.meant) { const done = new Set(ops.filter(o => o.j == null).map(o => o.k)); L.meant = L.meant.filter(k => !done.has(k) && L.base[k] !== undefined); if (!L.meant.length) delete L.meant; } ops.forEach(o => { if (o.j == null) delete L.base[o.k]; else L.base[o.k] = mark(o.j); });
     const here = records(db); let n = 0;
     r.rows.forEach(x => { const mineNow = here.get(x.k); if (mineNow !== undefined && L.base[x.k] !== undefined && mark(mineNow) !== L.base[x.k]) return; put(db, x.k, x.j ? JSON.parse(x.j) : null); if (x.j) L.base[x.k] = mark(x.j); else delete L.base[x.k]; n++; });
     L.rev = r.rev; keepLink(); syncErr = ''; sendPix(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { canSave = false; }
@@ -293,7 +294,46 @@ const P = id => db.products.find(p => p.id === id);
 const move = (p, n) => { if (p && p.stock != null) p.stock += n; };
 const V = id => db.visits.find(v => v.id === id);
 const isBk = v => v.start != null;
-const shut = d => db.salon.shut.includes(D(d).getDay()) || db.salon.shutDates.includes(d.slice(5));
+/* working hours: each weekday can have its own, a day can be every 2nd week, and one date can differ from the rest */
+const DAYN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const nDays = (a, b) => Math.round((D(b) - D(a)) / 864e5);
+function hoursOf(d) {
+  const S = db.salon, one = (S.special || {})[d], n = D(d).getDay(), h = (S.days || {})[n] || {}, base = { open: h.open ?? S.open, close: h.close ?? S.close };
+  if (one) return { ...base, any: 0, col: 0, ...one, shut: !!one.shut, own: true };
+  return { ...base, any: h.any || 0, col: h.col || 0, shut: S.shut.includes(n) || S.shutDates.includes(d.slice(5)) || !!(h.alt && nDays(h.alt, d) % 14) };
+}
+const shut = d => hoursOf(d).shut;
+/* South African public holidays. The salon is not closed for them by itself: they are only pointed out */
+function holiday(d) {
+  const y = +d.slice(0, 4), a = y % 19, b = Math.floor(y / 100), c = y % 100, e = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, f = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - e - c % 4) % 7, g = Math.floor((a + 11 * e + 22 * f) / 451), k = e + f - 7 * g + 114, sun = `${y}-${p2(Math.floor(k / 31))}-${p2(k % 31 + 1)}`;
+  if (d === add(sun, -2)) return 'Good Friday'; if (d === add(sun, 1)) return 'Family Day';
+  const L = { '01-01': 'New Year’s Day', '03-21': 'Human Rights Day', '04-27': 'Freedom Day', '05-01': 'Workers’ Day', '06-16': 'Youth Day', '08-09': 'Women’s Day', '09-24': 'Heritage Day', '12-16': 'Day of Reconciliation', '12-25': 'Christmas Day', '12-26': 'Day of Goodwill' }, x = add(d, -1);
+  return L[d.slice(5)] || (D(d).getDay() === 1 && L[x.slice(5)] ? `${L[x.slice(5)]}, Monday off` : '');
+}
+/* a colour or another long job can have an earlier last start than a blow-dry */
+const longJob = (mins, wait) => !!wait || mins >= 120;
+function offHours(d, st, mins, wait) {
+  const h = hoursOf(d), dn = DAYN[D(d).getDay()], lg = longJob(mins, wait) && h.col; if (h.shut) return '';
+  if (st < h.open) return `The salon opens at ${hm(h.open)} on this ${dn}.`;
+  if (lg && st > h.col) return `On this ${dn} the last colour starts at ${hm(h.col)}.`; if (h.any && st > h.any) return `On this ${dn} the last client starts at ${hm(h.any)}.`;
+  return st >= h.close ? `The salon closes at ${hm(h.close)} on this ${dn}.` : '';
+}
+/* repeat bookings: every visit is its own record, tied together by ser. every = weeks between them; one = changed by hand */
+const evTxt = n => n === 1 ? 'Every week' : `Every ${n}${n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'} week`;
+const laterOf = v => v && v.ser ? db.visits.filter(x => x.ser === v.ser && x.date > v.date).sort((a, b) => a.date.localeCompare(b.date)) : [];
+const untouched = v => !v.pays.length && !v.items.length && !v.inv && !db.credits.some(x => x.visit === v.id) && !db.tips.some(x => x.visit === v.id);
+const yearEnd = d => { const e = d.slice(0, 4) + '-12-31'; return nDays(d, e) >= 90 ? e : (+d.slice(0, 4) + 1) + '-12-31'; };
+const clash = (nu, date, sty, skip) => db.visits.filter(v => isBk(v) && v.date === date && v.stylist === sty && !skip(v) && meet(v, nu)).sort((a, b) => a.start - b.start)[0];
+function planOf(f, name, nu, id) {
+  const L = [], c = people().find(x => x.name.toLowerCase() === name.toLowerCase());
+  for (let i = id ? 1 : 0; ; i++) {
+    const date = add(f.date, i * 7 * f.rep); if (date > f.until || L.length > 110) break;
+    const same = c && db.visits.find(v => v.id !== id && isBk(v) && v.date === date && v.client === c.id), hit = clash(nu, date, f.stylist, v => v.id === id), hol = holiday(date);
+    const why = same ? `Already booked at ${hm(same.start)}` : shut(date) ? hol || 'Salon closed' : hit ? `${C(hit.client).name} is booked at ${hm(hit.start)}` : hol || offHours(date, nu.start, nu.mins, nu.wait).replace(/\.$/, '');
+    L.push({ date, why, on: !why });
+  }
+  return L;
+}
 const on = d => db.visits.filter(v => v.date === d && isBk(v) && sees(v) && (!who || v.stylist === who)).sort((a, b) => a.start - b.start);
 const svcTxt = v => v.services.map(s => s.name).join(', ') || v.items.map(i => i.name).join(', ');
 /* a colour has three parts: apply (busy), set (the client waits, hands are free), finish (busy). wait = [minutes before it starts setting, minutes it sets] */
@@ -311,11 +351,11 @@ const first = v => C(v.client).name.split(' ')[0];
 /* free time of 30 minutes or more; today only counts from now. Setting time counts as free */
 function gaps(d) {
   if (shut(d) || d < today()) return [];
-  let at = db.salon.open; if (d === today()) at = Math.max(at, Math.ceil(nowM() / 15) * 15);
+  const hrs = hoursOf(d), end = hrs.close, lastS = Math.max(hrs.any, hrs.col) || end; let at = hrs.open; if (d === today()) at = Math.max(at, Math.ceil(nowM() / 15) * 15);
   const g = [];
   for (const [a, b] of on(d).flatMap(hands).sort((x, y) => x[0] - y[0])) { if (a - at >= 30) g.push([at, a]); at = Math.max(at, b); }
-  if (db.salon.close - at >= 30) g.push([at, db.salon.close]);
-  return g;
+  if (end - at >= 30) g.push([at, end]);
+  return g.filter(x => x[0] <= lastS);
 }
 /* whoever needs her hands next, so a client helped while a colour sets comes up first */
 const nextV = () => on(today()).filter(v => mine(v) && v.start + v.mins > nowM() && owes(v) > 0).map(v => [hands(v).find(x => x[1] > nowM())[0], v]).sort((a, b) => a[0] - b[0]).map(x => x[1])[0];
@@ -344,11 +384,11 @@ function vToday() {
     <div class="two"><button class="btn" data-visit="${n.id}">Take payment</button><button class="btn line" data-sellto="${n.id}">Add products</button></div></section>`;
   }
   const ng = gaps(day).length;
-  return head(day === today() ? 'Today' : esc(fmt(day, { weekday: 'long' })), `${esc(dLong(day))} · ${vs.length} booked${ng ? ` · ${ng} open` : ''}`) + (day !== today() ? '<button class="btn line" data-today="1">Back to today</button>' : '') + card + whoChips()
-    + `<section class="card list">${rows || `<p class="mut" style="padding:18px 0;text-align:center">${shut(day) ? 'The salon is closed on this day.' : 'Nothing more on this day.'}</p>`}</section><p class="mut" style="text-align:center">${db.private ? `Private trial copy. ${link ? 'What you change is shared with every phone that has the salon key.' : 'What you change stays on this device.'}` : 'Sample salon with made-up clients. What you change stays on this device.'}</p>`;
+  return head(day === today() ? 'Today' : esc(fmt(day, { weekday: 'long' })), `${esc(dLong(day))} · ${vs.length} booked${ng ? ` · ${ng} open` : ''}${holiday(day) ? ` · ${holiday(day)}` : ''}`) + (day !== today() ? '<button class="btn line" data-today="1">Back to today</button>' : '') + card + whoChips()
+    + `<section class="card list">${rows || `<p class="mut" style="padding:18px 0;text-align:center">${shut(day) ? 'The salon is closed on this day.' : 'Nothing more on this day.'}</p>`}</section>${me || day < today() ? '' : `<button class="rm" style="color:var(--main);justify-self:center" data-dayhrs="${day}">${shut(day) ? 'Open on this day' : `Open ${hm(hoursOf(day).open)} to ${hm(hoursOf(day).close)}${hoursOf(day).own ? ', only this day' : ''}. Change`}</button>`}<p class="mut" style="text-align:center">${db.private ? `Private trial copy. ${link ? 'What you change is shared with every phone that has the salon key.' : 'What you change stays on this device.'}` : 'Sample salon with made-up clients. What you change stays on this device.'}</p>`;
 }
 function vWeek(head) {
-  const m = monday(day), days = Array.from({ length: 7 }, (_, i) => add(m, i)), all_ = days.flatMap(on), S = { ...db.salon, open: Math.floor(Math.min(db.salon.open, ...all_.map(v => v.start)) / 60) * 60, close: Math.ceil(Math.max(db.salon.close, ...all_.map(v => v.start + v.mins)) / 60) * 60 }, h = 66, y = x => (x - S.open) / 60 * h, H = y(S.close) + 8;
+  const m = monday(day), days = Array.from({ length: 7 }, (_, i) => add(m, i)), all_ = days.flatMap(on), wh = days.map(hoursOf).filter(x => !x.shut), hrs_ = wh.length ? wh : [db.salon], S = { ...db.salon, open: Math.floor(Math.min(...hrs_.map(x => x.open), ...all_.map(v => v.start)) / 60) * 60, close: Math.ceil(Math.max(...hrs_.map(x => x.close), ...all_.map(v => v.start + v.mins)) / 60) * 60 }, h = 66, y = x => (x - S.open) / 60 * h, H = y(S.close) + 8;
   let nb = 0, ng = 0; const nx = nextV(), wide = [];
   const cols = days.map(d => {
     const vs = on(d), g = gaps(d); nb += vs.length; ng += g.length;
@@ -447,25 +487,49 @@ const lines = (v, ed) => v.services.map(s => `<div class="ln"><span>${esc(s.name
 const SH = {
   book(s) {
     const v = s.id ? V(s.id) : null;
-    s.f = s.f || (v ? { name: C(v.client).name, date: v.date, time: hm(v.start).padStart(5, '0'), mins: v.mins, at: v.wait ? v.wait[0] : 0, len: v.wait ? v.wait[1] : 0, stylist: v.stylist, svc: v.services.map(x => x.name), price: v.services.reduce((a, x) => a + x.price, 0), note: v.note } : { name: s.name || '', date: s.date || (day >= today() && !shut(day) ? day : today()), time: hm(s.start ?? Math.min(db.salon.close - 30, Math.max(db.salon.open, Math.ceil(nowM() / 15) * 15))).padStart(5, '0'), mins: 60, at: 0, len: 0, stylist: who || (db.salon.stylists.includes(me) ? me : db.salon.stylists[0]), svc: [], price: 0, note: '' });
+    s.f = s.f || (v ? { name: C(v.client).name, date: v.date, time: hm(v.start).padStart(5, '0'), mins: v.mins, at: v.wait ? v.wait[0] : 0, len: v.wait ? v.wait[1] : 0, stylist: v.stylist, svc: v.services.map(x => x.name), price: v.services.reduce((a, x) => a + x.price, 0), note: v.note } : { name: s.name || '', date: s.date || (day >= today() && !shut(day) ? day : today()), time: hm(s.start ?? Math.min(hoursOf(s.date || day).close - 30, Math.max(hoursOf(s.date || day).open, Math.ceil(nowM() / 15) * 15))).padStart(5, '0'), mins: 60, at: 0, len: 0, stylist: who || (db.salon.stylists.includes(me) ? me : db.salon.stylists[0]), svc: [], price: 0, note: '' });
     const f = s.f;
     return `${top_(v ? 'Change booking' : 'New booking')}<label for="bN">Client</label><input id="bN" list="names" autocomplete="off" value="${esc(f.name)}" placeholder="Name and surname"><datalist id="names">${people().map(c => `<option value="${esc(c.name)}">`).join('')}</datalist><p class="mut" id="bInfo" style="margin-top:6px"></p>
     <label>Services</label><div id="bSvc">${svcPick(f)}</div>
     <div class="two"><div><label for="bD">Day</label><input id="bD" type="date" value="${f.date}"></div><div><label for="bT">Time</label><input id="bT" type="time" step="900" value="${f.time}"></div><div><label for="bM">Minutes</label><input id="bM" inputmode="numeric" value="${f.mins}"></div><div><label for="bP">${me ? 'Price, set by the owner' : 'Price (R)'}</label><input id="bP" ${me ? 'readonly tabindex="-1" style="background:var(--bg);color:var(--mut)"' : ''} inputmode="decimal" value="${String(f.price).replace('.', ',')}"></div></div><div id="bSet">${setBox(f)}</div>
     ${db.salon.stylists.length > 1 && (!me || may(me).all) ? `<label>Stylist</label><div class="chips">${db.salon.stylists.map(x => `<button class="chip" data-sty="${esc(x)}" ${press(f.stylist, x)}>${esc(x)}</button>`).join('')}</div>` : ''}
     <label for="bO">Note</label><input id="bO" value="${esc(f.note)}" placeholder="Bring a photo, running late">
-    <div id="bWarn" class="note" style="margin-top:14px" ${s.warn ? '' : 'hidden'}>${esc(s.warn || '')}</div><button class="btn hot wide" style="margin-top:16px" data-savebook="1">${s.warn ? 'Save anyway' : v ? 'Save changes' : 'Save booking'}</button>`;
+    ${!v || !laterOf(v).length ? `<label>${v ? 'Repeat from here' : 'Repeat'}</label><div class="chips">${[0, 1, 2, 3, 4].map(n => `<button class="chip" data-rep="${n}" ${press(f.rep || 0, n)}>${n ? evTxt(n) : 'Once'}</button>`).join('')}</div>${f.rep ? `<label for="bU">Until</label><input id="bU" type="date" value="${f.until}"><p class="mut" style="margin-top:6px">You see all the dates before anything is booked.</p>` : ''}` : `<label>Change</label><div class="chips"><button class="chip" data-all="" ${press(!!f.all, false)}>Only this one</button><button class="chip" data-all="1" ${press(!!f.all, true)}>This and all after it</button></div>`}
+    <div id="bWarn" class="note" style="margin-top:14px" ${s.warn ? '' : 'hidden'}>${esc(s.warn || '')}</div><button class="btn hot wide" style="margin-top:16px" data-savebook="1">${s.warn ? 'Save anyway' : f.rep ? 'See the dates' : v ? 'Save changes' : 'Save booking'}</button>`;
+  },
+  series(s) {
+    const n = s.plan.filter(x => x.on).length, odd = s.plan.map((x, i) => [x, i]).filter(x => x[0].why), f = s.from.f, L = s.plan.filter(x => x.on);
+    return `${top_(esc(s.name))}<p class="mut" style="margin:4px 0 12px">${evTxt(f.rep)} on ${DAYN[D(f.date).getDay()]} at ${esc(f.time.replace(/^0/, ''))}, ${esc(f.svc.join(', '))}</p>
+    ${odd.length ? `<h3>Check these dates</h3><p class="mut" style="margin:4px 0 6px">They are left out. Tick one to book it anyway.</p>${odd.map(([x, i]) => `<label class="tick" style="border-top:1px solid var(--line);margin:0;padding:8px 0"><input type="checkbox" data-sk="${i}" ${x.on ? 'checked' : ''}><span><b>${esc(dLong(x.date))}</b><small class="mut" style="display:block">${esc(x.why)}</small></span></label>`).join('')}` : '<p class="note">All the dates are open.</p>'}
+    <p style="margin:14px 0 6px" id="serN">${serTxt(L)}</p>
+    <button class="btn hot wide" style="margin-top:16px" id="serB" data-serbook="1" ${n ? '' : 'disabled'}>Book ${n} time${n === 1 ? '' : 's'}</button><button class="btn line wide" style="margin-top:10px" data-serback="1">Back to the booking</button><div class="chips" style="gap:6px;margin-top:16px">${s.plan.filter(x => !x.why).map(x => `<span class="tag">${dShort(x.date)}</span>`).join('')}</div>`;
+  },
+  stop(s) {
+    const v = V(s.id), l = [v, ...laterOf(v)].filter(untouched), k = laterOf(v).length + 1 - l.length;
+    return `${top_('Stop repeating?')}<p style="margin:12px 0 16px">This takes off <b>${l.length} booking${l.length > 1 ? 's' : ''}</b> for ${esc(C(v.client).name)}, from ${esc(dLong(l[0].date))} to ${esc(dLong(l[l.length - 1].date))}.${k ? ` ${k} with a payment, product or invoice stay${k === 1 ? 's' : ''}.` : ''}</p><div class="two"><button class="btn line" data-close="1">Keep them</button><button class="btn hot" data-stopnow="${v.id}">Take them off</button></div>`;
+  },
+  wday(s) {
+    const n = s.d, h = (db.salon.days || {})[n] || {}, t = m => m ? hm(m).padStart(5, '0') : ''; let nx = today(); while (D(nx).getDay() !== n) nx = add(nx, 1);
+    const f = s.f = s.f || { mode: db.salon.shut.includes(n) ? 'shut' : h.alt ? 'alt' : 'every', alt: h.alt || nx, op: t(h.open ?? db.salon.open), cl: t(h.close ?? db.salon.close), any: t(h.any), col: t(h.col), all: false };
+    return `${top_(DAYN[n])}<label>The salon works</label><div class="chips">${[['every', `Every ${DAYN[n]}`], ['alt', `Every 2nd ${DAYN[n]}`], ['shut', 'Closed']].map(([k, x]) => `<button class="chip" data-wmode="${k}" ${press(f.mode, k)}>${x}</button>`).join('')}</div>
+    ${f.mode === 'alt' ? `${fld('wA', `A ${DAYN[n]} that you work`, f.alt, 'type="date"')}<p class="mut" style="margin-top:6px">Every 2nd one from that date is open, the others are closed.</p>` : ''}
+    ${f.mode === 'shut' ? '' : `<div class="two">${fld('wO', 'Opens', f.op, 'type="time"')}${fld('wC', 'Closes', f.cl, 'type="time"')}${fld('wL', 'Last client starts', f.any, 'type="time"')}${fld('wK', 'Last colour starts', f.col, 'type="time"')}</div><p class="mut" style="margin-top:6px">The last two can stay empty. Colour means anything with setting time, or of 2 hours and longer. The app warns you, and you can still book.</p><label class="tick" style="margin-top:8px"><input type="checkbox" id="wE" ${f.all ? 'checked' : ''}> Same opening and closing time on all open days</label>`}
+    ${warnBox}<button class="btn hot wide" style="margin-top:16px" data-savewday="1">Save ${DAYN[n]}</button>`;
+  },
+  dayhrs(s) {
+    const h = hoursOf(s.d), t = m => hm(m).padStart(5, '0'), f = s.f = s.f || { shut: false, op: t(h.open), cl: t(h.close) }, n = db.visits.filter(v => isBk(v) && v.date === s.d).length;
+    return `${top_(esc(dLong(s.d)))}<p class="mut" style="margin-top:4px">This changes only this one day.</p><div class="chips" style="margin-top:12px"><button class="chip" data-dshut="" ${press(f.shut, false)}>Open</button><button class="chip" data-dshut="1" ${press(f.shut, true)}>Closed</button></div>${f.shut ? n ? `<p class="note" style="margin-top:12px">${n} booking${n > 1 ? 's' : ''} stay${n > 1 ? '' : 's'} on this day until you move ${n > 1 ? 'them' : 'it'}.</p>` : '' : `<div class="two">${fld('hO', 'Opens', f.op, 'type="time"')}${fld('hC', 'Closes', f.cl, 'type="time"')}</div>`}${warnBox}<button class="btn hot wide" style="margin-top:16px" data-savedayhrs="1">Save this day</button>${h.own ? '<button class="btn line wide" style="margin-top:10px" data-normal="1">Back to the normal hours</button>' : ''}`;
   },
   visit(s) {
     const v = V(s.id); if (!mine(v)) return lightVisit(v); const c = C(v.client), o = owes(v), f = lastF(v.client, v.id);
-    return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 14px">${esc(dLong(v.date))}${isBk(v) ? `, ${hm(v.start)} with ${esc(v.stylist)}, ${dur(v.mins)}` : ''}${isBk(v) && setsAt(v) ? `<br>Sets from ${hm(setsAt(v)[0])} to ${hm(setsAt(v)[1])}` : ''}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}${v.note ? `<p class="mut" style="margin-bottom:10px">Note: ${esc(v.note)}</p>` : ''}
+    return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 14px">${esc(dLong(v.date))}${isBk(v) ? `, ${hm(v.start)} with ${esc(v.stylist)}, ${dur(v.mins)}` : ''}${isBk(v) && setsAt(v) ? `<br>Sets from ${hm(setsAt(v)[0])} to ${hm(setsAt(v)[1])}` : ''}${v.ser ? `<br>${evTxt(v.every)}, ${laterOf(v).length ? laterOf(v).length + ' more after this' : 'this is the last one'}` : ''}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}${v.note ? `<p class="mut" style="margin-bottom:10px">Note: ${esc(v.note)}</p>` : ''}
     ${lines(v, 1)}<div class="ln" style="align-items:center"><span>Total</span><span class="sum">${R(tot(v))}</span></div>
     ${v.pays.map((p, i) => `<div class="ln" style="align-items:center"><span>${p.how === 'Credit' ? 'Credit used' : esc(p.how)}, ${dShort(p.date)} ${me ? '' : `<button class="rm" data-unpay="${i}">Remove</button>`}</span><span>${R(p.amt)}</span></div>`).join('')}
     ${db.credits.filter(x => x.visit === v.id).map(x => `<div class="ln" style="align-items:center;color:#14622f"><span>${x.amt < 0 ? 'Credit paid back' : 'Kept as credit'}, ${esc(x.how)}, ${dShort(x.date)} ${x.amt > 0 && !me ? `<button class="rm" data-rmcredit="${x.id}">Remove</button>` : ''}</span><span>${R(x.amt)}</span></div>`).join('')}${db.tips.filter(t => t.visit === v.id).map(t => `<div class="ln" style="align-items:center"><span>Tip for ${esc(t.who === 'Shared' ? 'the team' : t.who)}, ${esc(t.how)} ${t.out ? '<span class="mut">handed over</span>' : me ? '' : `<button class="rm" data-rmtip="${t.id}">Remove</button>`}</span><span>${R(t.amt)}</span></div>`).join('')}
     ${o > 0 ? `<div class="ln"><span><b>Still to pay</b></span><span style="color:var(--warn)">${R(o)}</span></div>${payBtns(o, v.id)}` : tot(v) ? '<p class="tag go" style="display:inline-block;margin-top:8px">Fully paid</p>' : ''}
     <div class="two" style="margin-top:14px"><button class="btn line" data-sellto="${v.id}">Add products</button><button class="btn line" data-inv="${v.id}">${v.inv ? 'See invoice' : 'Make invoice'}</button></div>${paid(v) ? `<button class="rm" style="color:var(--main);margin-top:8px" data-addextra="${v.id}">Add a tip or extra payment</button>` : ''}
     ${isBk(v) ? `<label for="fm">Formula and what was done</label><textarea id="fm" placeholder="${f ? esc('Last time: ' + f.formula) : 'e.g. 7.1 + 6%, 35 min'}">${esc(v.formula)}</textarea><button class="btn wide" style="margin-top:10px" data-saveform="1">Save formula</button>` : ''}
-    <div class="row" style="margin-top:12px">${isBk(v) ? `<button class="rm" style="color:var(--main)" data-editbook="${v.id}">Change booking</button><button class="rm" style="color:var(--main)" data-client="${v.client}">Client card</button>` : '<span></span>'}${me && (paid(v) > 0 || late(v)) ? '' : `<button class="rm" data-del="${v.id}">Delete</button>`}</div>`;
+    <div class="row" style="margin-top:12px">${isBk(v) ? `<button class="rm" style="color:var(--main)" data-editbook="${v.id}">Change booking</button><button class="rm" style="color:var(--main)" data-client="${v.client}">Client card</button>` : '<span></span>'}${me && (paid(v) > 0 || late(v)) ? '' : `<button class="rm" data-del="${v.id}">${v.ser ? 'Delete this one' : 'Delete'}</button>`}</div>${laterOf(v).some(untouched) ? `<button class="rm" data-stop="${v.id}">Stop repeating</button>` : ''}`;
   },
   client(s) {
     if (C(s.id).trade) { const c = C(s.id), x = cStats(s.id); return `${top_(esc(c.name))}<p class="mut" style="margin:4px 0 12px">${esc([c.phone, c.address].filter(Boolean).join(' · ') || 'No details yet')}</p>${c.note ? `<p class="note" style="margin-bottom:12px">${esc(c.note)}</p>` : ''}${x.owe ? `<div class="ln" style="align-items:center"><span>Owes you</span><span class="sum" style="color:var(--warn)">${R(x.owe)}</span></div>` : ''}${x.owe ? '<p class="note">A new order and invoice can start once this is paid.</p>' : ''}${crBox(c)}<div class="two" style="margin:14px 0">${x.owe ? `<button class="btn hot" data-shoppay="${c.id}">Take payment</button>` : `<button class="btn hot" data-neworder="${c.id}">New order</button>`}<button class="btn line" data-editclient="${c.id}">Edit details</button></div><h3>Orders</h3>${x.v.map((v, i) => `<button class="ln" style="width:100%;text-align:left" data-visit="${v.id}"><span><b>Order ${x.v.length - i}</b>, ${dShort(v.date)}<small class="mut" style="display:block">${v.items.filter(k => !k.fee).reduce((a, k) => a + k.qty, 0)} items, ${R(tot(v))}</small></span>${tag(v)}</button>`).join('') || '<p class="mut">No orders yet.</p>'}`; }
@@ -499,6 +563,7 @@ const SH = {
   off: () => `${top_('Take the salon off?')}<p style="margin:12px 0 16px">${waiting || syncErr || pixWait ? `<b>Some changes or photos have not reached Google yet and would be lost.</b> ` : ''}The salon stays safe on its Google Sheet. This device goes back to the sample salon, and needs the key to open it again.</p><div class="two"><button class="btn line" data-close="1">Keep it here</button><button class="btn hot" data-resetnow="1">Take it off</button></div>`,
   sure: s => `${top_('Start again?')}<p style="margin:12px 0 16px">This removes everything you changed on this device and brings back the sample salon.</p><div class="two"><button class="btn line" data-close="1">Keep my changes</button><button class="btn hot" data-resetnow="1">Start again</button></div>`
 };
+const serTxt = l => l.length ? `<b>${l.length}</b> booking${l.length > 1 ? 's' : ''}, ${dShort(l[0].date)} to ${dShort(l[l.length - 1].date)} ${l[l.length - 1].date.slice(0, 4)}` : 'No dates chosen.';
 const feeName = f => /^delivery$/i.test(f.n) ? 'Delivery' : `Delivery, ${f.n.toLowerCase()}`;
 const bigChips = a => `<p class="mut" style="margin-top:10px">The order is ${R(db.salon.freeOver)} or more.</p><div class="chips"><button class="chip" data-chargebig="0" ${press(chargeBig, false)}>Free delivery</button><button class="chip" data-chargebig="1" ${press(chargeBig, true)}>Charge ${R(a)}</button></div>`;
 const grps = () => db.services.length > 14 ? [...new Set(db.services.map(x => x.grp).filter(Boolean))] : [];
@@ -513,24 +578,39 @@ const parts = f => { const st = toM(f.time || '0:0'), a = Math.round(+f.at), l =
 const setBox = f => !f.setOn && !(f.len > 0) ? '<button class="rm" style="color:var(--main);margin-top:8px" data-setting="1">Add setting time, for a colour</button>' : `<div class="two"><div><label for="bA">Busy before it sets (min)</label><input id="bA" inputmode="numeric" value="${f.at || ''}"></div><div><label for="bL">Sets for (min)</label><input id="bL" inputmode="numeric" value="${f.len || ''}"></div></div><p class="mut" id="bParts" style="margin-top:6px">${parts(f)}</p>`;
 /* one or more services: a cut or blow-dry with a colour is done inside the colour appointment, so it adds no time */
 function timeOf(l) { const c = l.filter(s => s.wait && s.wait[1] > 0), x = c.sort((a, b) => b.mins - a.mins)[0]; return x ? { mins: x.mins, at: x.wait[0], len: x.wait[1] } : { mins: l.reduce((a, s) => a + s.mins, 0) || 60, at: 0, len: 0 }; }
-function readBook() { const f = sheet.f; if ($('bA')) { f.at = $('bA').value; f.len = $('bL').value; } f.name = $('bN').value; f.date = $('bD').value; f.time = $('bT').value; f.mins = $('bM').value; f.price = num($('bP').value); f.note = $('bO').value; }
+function readBook() { const f = sheet.f; if ($('bA')) { f.at = $('bA').value; f.len = $('bL').value; } f.name = $('bN').value; f.date = $('bD').value; f.time = $('bT').value; f.mins = $('bM').value; f.price = num($('bP').value); f.note = $('bO').value; if ($('bU')) f.until = $('bU').value; }
 function bInfo() { const n = $('bN').value.trim().toLowerCase(), c = n && people().find(x => x.name.toLowerCase() === n), f = c && lastF(c.id); $('bInfo').textContent = !n ? '' : c ? [c.note, f && `Last formula, ${dShort(f.date)}: ${f.formula}`].filter(Boolean).join(' ') || 'Regular client.' : 'New client: she will be added when you save.'; }
 function saveBook() {
-  readBook(); const f = sheet.f; if (me) f.price = staffSum(f.svc, sheet.id); const name = f.name.trim().replace(/\s+/g, ' '), st = toM(f.time), mins = Math.round(+f.mins), say = m => { $('bWarn').textContent = m; $('bWarn').hidden = false; $('bWarn').scrollIntoView({ block: 'nearest' }); };
+  if (!sheet.go) readBook(); const f = sheet.f, go = sheet.go; if (me) f.price = staffSum(f.svc, sheet.id); const name = f.name.trim().replace(/\s+/g, ' '), st = toM(f.time), mins = Math.round(+f.mins), say = m => { $('bWarn').textContent = m; $('bWarn').hidden = false; $('bWarn').scrollIntoView({ block: 'nearest' }); };
   if (!name) return say('Type the client’s name.'); if (!f.svc.length) return say('Choose at least one service.'); if (!f.date || !f.time) return say('Choose a day and a time.'); if (!(mins >= 5 && mins <= 720)) return say('Minutes must be between 5 and 720.');
   const len = Math.round(+f.len) || 0, at = Math.round(+f.at) || 0; if (len < 0 || at < 0 || (len > 0 && !(at >= 5 && at + len <= mins - 5))) return say('The setting time must fit inside the booking, with at least 5 minutes before and after it.');
   const wait = len > 0 ? [at, len] : null, nu = { start: st, mins, wait }, same = db.visits.filter(v => v.id !== sheet.id && isBk(v) && v.date === f.date && v.stylist === f.stylist), hits = same.filter(v => meet(v, nu)).sort((a, b) => meet(a, nu)[0] - meet(b, nu)[0]), hit = hits[0], beside = !hit && same.find(v => overlap(v, nu));
-  const w = hit ? `Double booked: ${f.stylist} is also busy with ${hits.map(v => { const m = meet(v, nu); return `${C(v.client).name} from ${hm(m[0])} to ${hm(m[1])}`; }).join(' and ')}.` : shut(f.date) ? 'The salon is normally closed on that day.' : '';
+  let w = hit ? `Double booked: ${f.stylist} is also busy with ${hits.map(v => { const m = meet(v, nu); return `${C(v.client).name} from ${hm(m[0])} to ${hm(m[1])}`; }).join(' and ')}.` : shut(f.date) ? 'The salon is normally closed on that day.' : offHours(f.date, st, mins, wait);
+  const old = sheet.id && V(sheet.id), moved = old && (old.date !== f.date || old.start !== st || old.mins !== mins || old.stylist !== f.stylist || JSON.stringify(old.wait || null) !== JSON.stringify(wait)), all = old && f.all ? laterOf(old) : [], rest = all.filter(x => untouched(x) && !x.one), kept = all.length - rest.length, by = old ? nDays(old.date, f.date) : 0;
+  if (f.rep) { if (!(f.until > f.date)) return say('Choose an end date after the first booking.'); if (nDays(f.date, f.until) > 740) return say('Repeat for two years at most.'); }
+  if (moved && rest.length) { const ids = new Set(rest.map(x => x.id)), bad = rest.map(x => { const d = add(x.date, by), h = clash(nu, d, f.stylist, y => y.id === old.id || ids.has(y.id)), q = h ? `${C(h.client).name} at ${hm(h.start)}` : by && shut(d) ? 'closed' : by && holiday(d) || ''; return q && `${dShort(d)} (${q})`; }).filter(Boolean); if (bad.length) w = `${w ? w + ' ' : ''}Later on, check ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ` and ${bad.length - 5} more` : ''}.`; }
+  if (f.rep && !sheet.id || go) w = '';
   if (w && sheet.warn !== w) { sheet.warn = w; const y = $('sheet').scrollTop; open(sheet); $('sheet').scrollTop = 1e5; return; }
   const was = sheet.id && V(sheet.id); if (was && C(was.client).name.toLowerCase() !== name.toLowerCase() && (db.credits.some(x => x.visit === was.id) || was.pays.some(p => p.how === 'Credit'))) return say('There is credit on this visit, so the client can’t change. Remove the credit first.');
-  let c = people().find(x => x.name.toLowerCase() === name.toLowerCase()); if (!c) { c = { id: 'c' + uid(), name, phone: '', birthday: '', note: '' }; db.clients.push(c); }
   const had = sheet.id && V(sheet.id); if (had && r2(f.price + had.items.reduce((a, i) => a + i.qty * i.price, 0)) < paid(had) - .004) return say(`${R(paid(had))} is already paid on this visit. Remove a payment before lowering the price.`);
+  if (f.rep && !go) return open({ k: 'series', from: sheet, name, plan: planOf(f, name, nu, sheet.id) });
+  let c = people().find(x => x.name.toLowerCase() === name.toLowerCase()); if (!c) { c = { id: 'c' + uid(), name, phone: '', birthday: '', note: '' }; db.clients.push(c); }
   const base = f.svc.map(n => db.services.find(s => s.name === n) || { name: n, price: 0 }), sum = base.reduce((a, s) => a + s.price, 0); let left = f.price;
   const services = me ? f.svc.map(n => ({ name: n, price: setPrice(n, sheet.id && V(sheet.id)) })) : base.map((s, i) => { const p = i === base.length - 1 ? r2(left) : r2(sum ? f.price * s.price / sum : f.price / base.length); left -= p; return { name: s.name, price: p }; });
-  const v = sheet.id ? V(sheet.id) : { id: 'v' + uid(), items: [], pays: [], formula: '' };
-  Object.assign(v, { date: f.date, start: st, mins, wait, client: c.id, stylist: f.stylist, services, note: f.note.trim() }); if (!sheet.id) db.visits.push(v);
-  save(); drill = ''; day = f.date; tab = 'today'; if (sub === 'month') sub = 'day'; close(); toast(`${c.name} booked for ${dShort(f.date)} at ${hm(st)}${beside ? `, ${inside(st, st + mins, beside) ? `while ${first(beside)} waits` : `around ${first(beside)}`}` : ''}`);
+  const core = () => ({ start: st, mins, wait: wait && [...wait], client: c.id, stylist: f.stylist, services: services.map(x => ({ ...x })), note: f.note.trim() }), fresh = o => { const x = { id: 'v' + uid(), items: [], pays: [], formula: '', ...o }; db.visits.push(x); return x; };
+  if (go) {
+    const tie = { ser: 'r' + uid(), every: f.rep }, made = go.map(date => fresh({ date, ...core(), ...tie })); if (old) { Object.assign(old, { date: f.date, ...core(), ...tie }); delete old.one; }
+    save(); drill = ''; day = old ? f.date : go[0]; tab = 'today'; if (sub === 'month') sub = 'day'; close();
+    return toast(`${c.name}: ${made.length} booking${made.length > 1 ? 's' : ''}, ${dShort(go[0])} to ${dShort(go[go.length - 1])}`, old ? null : () => { dropAll(made); save(); render(); });
+  }
+  if (old && old.ser) { if (f.all) delete old.one; else if (moved || old.services.map(x => x.name).join() !== f.svc.join()) old.one = 1; }
+  rest.forEach(x => Object.assign(x, { date: add(x.date, by), ...core() }));
+  const v = old || { id: 'v' + uid(), items: [], pays: [], formula: '' };
+  Object.assign(v, { date: f.date, ...core() }); if (!sheet.id) db.visits.push(v);
+  save(); drill = ''; day = f.date; tab = 'today'; if (sub === 'month') sub = 'day'; close(); if (f.all) return toast(`${c.name}: this one and ${rest.length} after it changed${kept ? `. ${kept} paid or changed by hand stay as they are` : ''}`); toast(`${c.name} booked for ${dShort(f.date)} at ${hm(st)}${beside ? `, ${inside(st, st + mins, beside) ? `while ${first(beside)} waits` : `around ${first(beside)}`}` : ''}`);
 }
+/* taking many off at once is meant, so the Sheet is told in small lots and does not see it as an accident */
+function dropAll(l) { const s = new Set(l.map(x => x.id)); db.visits = db.visits.filter(x => !s.has(x.id)); if (link) { link.meant = [...new Set([...(link.meant || []), ...[...s].map(i => 'visits/' + i)])]; keepLink(); } }
 const oldOwe = v => v.client ? sumBy(db.visits.filter(x => x.client === v.client && x.id !== v.id && x.date <= v.date && late(x)), owes) : 0;
 const invText = v => [`${db.salon.name}`, `${db.salon.vatReg ? 'Tax invoice' : 'Invoice'} ${v.inv}, ${dShort(v.date)}`, ...(db.salon.vatReg && db.salon.vatNo ? [`VAT number ${db.salon.vatNo}`] : []), `For ${C(v.client).name}`, '', ...v.services.map(s => `${s.name}: ${R(s.price)}`), ...v.items.map(i => `${i.name}${i.qty > 1 ? ' x ' + i.qty : ''}${promoTxt(i)}: ${R(i.qty * i.price)}`), '', `Total: ${R(tot(v))}`, ...(db.salon.vatReg ? [`VAT included: ${R(tot(v) * vr() / (1 + vr()))}`] : []), ...(v.pays.some(p => p.how === 'Credit') ? [`Less credit: ${R(sumBy(v.pays.filter(p => p.how === 'Credit'), p => p.amt))}`] : []), `Paid: ${R(sumBy(v.pays.filter(p => p.how !== 'Credit'), p => p.amt))}`, owes(v) ? `Balance to pay: ${R(owes(v))}` : 'Fully paid, thank you!', ...extraNotes(v), ...(oldOwe(v) ? [`Still owing from before: ${R(oldOwe(v))}`, `Total to pay: ${R(oldOwe(v) + owes(v))}`] : []), ...(owes(v) || oldOwe(v) ? db.salon.accounts.filter(a => (a.id === 'a1' && v.services.length) || v.items.some(i => i.acc === a.id)).map(a => `${a.name}: ${a.bank}`) : [])].join('\n');
 
@@ -635,6 +715,7 @@ document.addEventListener('click', e => {
   if (has('reset')) return open({ k: 'sure' });
   if (has('resetnow')) { unlink(); try { Object.keys(localStorage).filter(k => k.startsWith('zsalontest-photo-')).forEach(k => localStorage.removeItem(k)); Pix.clear().catch(() => {}); pixWait = 0; } catch (x) {} db = sample(); basket = {}; quick = []; pg = ''; forVisit = ''; who = ''; day = today(); tab = 'today'; sub = 'day'; save(); close(); return toast('The sample salon is back'); }
 });
+document.addEventListener('change', e => { const k = e.target.dataset.sk; if (k == null || !sheet || sheet.k !== 'series') return; sheet.plan[+k].on = e.target.checked; const l = sheet.plan.filter(x => x.on); $('serN').innerHTML = serTxt(l); $('serB').textContent = `Book ${l.length} time${l.length === 1 ? '' : 's'}`; $('serB').disabled = !l.length; });
 document.addEventListener('input', e => { const i = e.target.id; if (i === 'cq') { cq = e.target.value; $('clist').innerHTML = clientRows(); } if (i === 'q') { q = e.target.value; $('plist').innerHTML = prodRows(); document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', !q && b.dataset.cat === cat)); } if (i === 'bN') bInfo(); if (['bA', 'bL', 'bM', 'bT'].includes(i) && $('bParts')) { readBook(); $('bParts').textContent = parts(sheet.f); } });
 
 /* ---------- the business side ---------- */
@@ -767,9 +848,9 @@ function vMsgs() {
   <section class="card"><div class="row"><h2>Birthdays in ${fmt(ym + '-01', { month: 'long' })}</h2><span style="display:flex;gap:8px"><button class="chip" data-bmon="-1" aria-label="Month before">‹</button><button class="chip" data-bmon="1" aria-label="Month after">›</button></span></div>${cardUrl() ? `<a href="${esc(cardUrl())}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:14px;margin:12px 0;color:inherit"><img alt="The birthday card" src="${esc(cardUrl().replace(/\/?$/, '/') + 'card.jpg')}" onerror="this.remove()" style="width:84px;border-radius:10px"><span><b>Your birthday card</b><small class="mut" style="display:block">It goes along in the message. Tap to see it.</small></span></a>` : `<p class="mut" style="margin:6px 0">The gift: ${esc(db.salon.gift)}</p>`}${L.map(c => row(esc(c.name), `${dShort('2024-' + c.birthday)}${claimed(c, by) ? ', gift used this year' : c.bsent === by ? ', sent' : ''}${waNum(c.phone) ? '' : ', no number yet'}`, waBtn('bday', c.id, c.phone, wish(c), c.bsent === by) || `<button class="chip" data-editclient="${c.id}">Add number</button>`)).join('') || '<p class="mut">No birthdays saved for this month.</p>'}</section>`;
 }
 function vSetup() {
-  const S = db.salon, DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], f = (id, l, v, m) => `<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v)}" ${m || ''}></div>`;
+  const S = db.salon, f = (id, l, v, m) => `<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v)}" ${m || ''}></div>`;
   return back('Your salon') + `<section class="card"><h2>Name and look</h2><div class="row" style="justify-content:flex-start;gap:14px;margin-top:12px">${salonLogo(60)}<div><label class="btn line" for="sLogo" style="display:inline-grid;place-content:center;margin:0;white-space:nowrap;color:var(--main);font-size:16px">${S.logo ? 'Change logo' : 'Add a logo'}</label><input class="vh" id="sLogo" type="file" accept="image/*">${S.logo ? '<button class="rm" data-nologo="1">Use initials</button>' : '<p class="mut" style="margin-top:6px">No logo yet? The initials work fine.</p>'}</div></div>${f('sName', 'Salon name', S.name)}${f('sAddr', 'Address on invoices', S.address)}<label>Main colour</label><div class="chips">${COLOURS.map(([n, c]) => `<button class="sw" style="background:${c}" data-colour="${c}" aria-label="${n}" ${press(S.colour, c)}></button>`).join('')}</div><div class="two">${f('sPre', 'Invoice letters', S.prefix, 'maxlength="5"')}${f('sSty', 'Stylists', S.stylists.join(', '))}</div>${f('sHelp', 'Others who get tips', S.helpers.join(', '), 'placeholder="Helper, cleaner"')}</section>
-  <section class="card"><h2>Hours</h2><div class="two">${f('sOp', 'Opens', hm(S.open).padStart(5, '0'), 'type="time"')}${f('sCl', 'Closes', hm(S.close).padStart(5, '0'), 'type="time"')}</div><label>Closed on</label><div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip" data-shutday="${d}" aria-pressed="${S.shut.includes(d)}">${DN[d]}</button>`).join('')}</div></section>
+  <section class="card"><h2>Working days</h2><p class="mut" style="margin:6px 0">Tap a day to change it. For one odd date, open that day in the day book.</p>${[1, 2, 3, 4, 5, 6, 0].map(n => { const h = (S.days || {})[n] || {}, off = S.shut.includes(n); return `<button class="ln" style="width:100%;text-align:left;align-items:center" data-wday="${n}"><span><b>${DAYN[n]}</b>${!off && (h.any || h.col) ? `<small class="mut" style="display:block">${[h.any && `Last client ${hm(h.any)}`, h.col && `last colour ${hm(h.col)}`].filter(Boolean).join(', ').replace(/^l/, 'L')}</small>` : ''}</span><span style="text-align:right">${off ? '<span class="mut">Closed</span>' : `${hm(h.open ?? S.open)} to ${hm(h.close ?? S.close)}${h.alt ? '<small class="mut" style="display:block">Every 2nd week</small>' : ''}`}</span></button>`; }).join('')}</section>
   <section class="card"><h2>Bank accounts</h2><p class="mut">Each product belongs to an account, so its money and costs stay apart.</p>${S.accounts.map((a, i) => `<label for="an${i}">${i ? 'Account ' + (i + 1) : 'Main account, for services'}</label><div class="two"><input id="an${i}" value="${esc(a.name)}" aria-label="Account name"><input id="ab${i}" value="${esc(a.bank)}" aria-label="Bank details"></div>`).join('')}<button class="rm" data-addacc="1" style="color:var(--main)">Add another account</button></section>
   <section class="card"><h2>Delivery fees</h2><p class="mut">Leave a name empty to take that one off.</p>${[...fees(), { n: '', a: '' }].map((x, i) => `<div class="two" style="margin-top:8px"><input data-fn="${i}" value="${esc(x.n)}" placeholder="Another kind" aria-label="Kind of delivery"><input data-fa="${i}" value="${esc(x.a)}" placeholder="Fee (R)" inputmode="decimal" aria-label="Delivery fee in rand"></div>`).join('')}</section>
   <section class="card"><h2>Rules</h2><div class="two">${f('sFree', 'Free delivery from (R)', S.freeOver, 'inputmode="decimal"')}${f('sFlo', 'Till float (R)', S.float, 'inputmode="decimal"')}</div>${f('sCat', 'Expense types', S.cats.join(', '))}${f('sGift', 'Birthday gift', S.gift)}${f('sCard', 'Link to your birthday card', cardUrl(), 'inputmode="url"')}<label for="sWish">Birthday message. The app fills in {name}, {gift}, {card} and {salon}</label><textarea id="sWish" style="min-height:190px">${esc(wishTpl())}</textarea><label for="sPol">Cancellation policy, used in reminders</label><textarea id="sPol">${esc(S.policy)}</textarea></section>
@@ -778,9 +859,8 @@ function vSetup() {
   <section class="card"><h2>This device</h2><p class="mut" style="margin:6px 0 12px">${canSave ? link ? 'This device is connected to the salon’s Google Sheet. Without signal it keeps your changes and sends them later.' : 'Your changes are saved in this browser only.' : 'This browser is not keeping changes, so they are lost when you close the page.'}</p>${link ? '<button class="btn line" data-unlink="1">Take this salon off this device</button></section>' : `<button class="btn" data-connect="1" style="margin-bottom:10px">Open a salon with its key</button><br><label class="btn line" for="sLoad" style="display:inline-grid;place-content:center;margin:0 0 10px;color:var(--main);font-size:16px">Load a salon file</label><input class="vh" id="sLoad" type="file" accept=".json,application/json"><br><button class="btn line" data-reset="1">Start again with the sample salon</button></section>`}`;
 }
 function saveSetup() {
-  const S = db.salon, g = i => $(i).value.trim(), list = i => [...new Set(g(i).split(',').map(x => x.trim()).filter(Boolean))], op = toM(g('sOp')), cl = toM(g('sCl'));
-  if (!(cl - op >= 60)) return 'Closing time must be at least an hour after opening';
-  S.name = g('sName') || S.name; S.address = g('sAddr'); S.prefix = g('sPre').toUpperCase().replace(/[^A-Z0-9]/g, '') || S.prefix; S.open = op; S.close = cl;
+  const S = db.salon, g = i => $(i).value.trim(), list = i => [...new Set(g(i).split(',').map(x => x.trim()).filter(Boolean))];
+  S.name = g('sName') || S.name; S.address = g('sAddr'); S.prefix = g('sPre').toUpperCase().replace(/[^A-Z0-9]/g, '') || S.prefix;
   S.helpers = list('sHelp'); if (list('sSty').length) S.stylists = list('sSty'); if (!S.stylists.includes(who)) who = ''; if (list('sCat').length) S.cats = list('sCat');
   S.vatNo = g('sVn'); { const v = num(g('sVr')); if (v > 0 && v < 50) S.vatRate = v; } { const l = [...document.querySelectorAll('[data-fn]')].map(e => ({ n: e.value.trim(), a: num(document.querySelector(`[data-fa="${e.dataset.fn}"]`).value) })).filter(x => x.n); if (l.length) { S.fees = l; S.delivery = l[0].a; } S.card = g('sCard'); S.wish = $('sWish').value.trim(); } S.freeOver = num(g('sFree')); S.float = num(g('sFlo')); S.gift = g('sGift') || S.gift; S.policy = g('sPol');
   S.accounts.forEach((a, i) => { a.name = g('an' + i) || a.name; a.bank = g('ab' + i); }); save(); return '';
@@ -1192,7 +1272,29 @@ function bizTap(b, d) {
   if (has('newshop')) { open({ k: 'cform', trade: true }); return true; }
   if (has('neworder')) { if (blocked(d.neworder)) return true; forVisit = 't:' + d.neworder; basket = {}; quick = []; tab = 'sell'; close(); scrollTo(0, 0); return true; }
   if (has('bmon')) { bmon += +d.bmon; const y = scrollY; render(); scrollTo(0, y); return true; }
-  if (has('shutday')) { const n = +d.shutday, l = db.salon.shut, i = l.indexOf(n); if (i < 0) l.push(n); else l.splice(i, 1); save(); b.setAttribute('aria-pressed', i < 0); return true; }
+  const TM = id => $(id) && $(id).value ? toM($(id).value) : 0;
+  if (has('wday')) { const er = saveSetup(); if (er) return toast(er), true; open({ k: 'wday', d: +d.wday }); return true; }
+  const readW = () => { const f = sheet.f; if ($('wA')) f.alt = $('wA').value; if ($('wO')) Object.assign(f, { op: $('wO').value, cl: $('wC').value, any: $('wL').value, col: $('wK').value, all: $('wE').checked }); };
+  if (has('wmode')) { readW(); sheet.f.mode = d.wmode; again(); return true; }
+  if (has('savewday')) {
+    readW(); const f = sheet.f, S = db.salon, n = sheet.d, op = TM('wO'), cl = TM('wC'), any = TM('wL'), col = TM('wK'), off = f.mode === 'shut';
+    if (!off && !(cl - op >= 60)) return say('Closing time must be at least an hour after opening.'), true; if ([any, col].some(x => x && (x < op || x > cl))) return say('The last start must be between opening and closing time.'), true;
+    if (f.mode === 'alt' && (!f.alt || D(f.alt).getDay() !== n)) return say(f.alt ? `${dShort(f.alt)} is a ${DAYN[D(f.alt).getDay()]}. Choose a ${DAYN[n]}.` : `Choose a ${DAYN[n]} that you work.`), true;
+    const days = {}; for (let i = 0; i < 7; i++) days[i] = { open: S.open, close: S.close, ...((S.days || {})[i] || {}) };
+    if (off) { if (!S.shut.includes(n)) S.shut.push(n); } else { S.shut = S.shut.filter(x => x !== n); days[n] = { open: op, close: cl, ...(any ? { any } : {}), ...(col ? { col } : {}), ...(f.mode === 'alt' ? { alt: f.alt } : {}) }; if (f.all) for (let i = 0; i < 7; i++) if (!S.shut.includes(i)) { days[i] = { ...days[i], open: op, close: cl }; ['any', 'col'].forEach(k => { if (days[i][k] && (days[i][k] < op || days[i][k] > cl)) delete days[i][k]; }); } }
+    S.days = days; const wk = Object.entries(days).filter(([i]) => !S.shut.includes(+i)).map(x => x[1]); if (wk.length) { S.open = Math.min(...wk.map(x => x.open)); S.close = Math.max(...wk.map(x => x.close)); }
+    save(); const y = scrollY; close(); render(); scrollTo(0, y); toast(`${DAYN[n]} saved`); return true;
+  }
+  if (has('dayhrs')) { open({ k: 'dayhrs', d: d.dayhrs }); return true; }
+  if (has('dshut')) { if ($('hO')) Object.assign(sheet.f, { op: $('hO').value, cl: $('hC').value }); sheet.f.shut = !!d.dshut; again(); return true; }
+  if (has('savedayhrs')) { const f = sheet.f, op = TM('hO'), cl = TM('hC'); if (!f.shut && !(cl - op >= 60)) return say('Closing time must be at least an hour after opening.'), true; const sp = db.salon.special = Object.fromEntries(Object.entries(db.salon.special || {}).filter(x => x[0] >= add(today(), -60))); sp[sheet.d] = f.shut ? { shut: 1 } : { open: op, close: cl }; const n = sheet.d; save(); close(); render(); toast(`${dLong(n)}: ${f.shut ? 'closed' : `open ${hm(op)} to ${hm(cl)}`}`); return true; }
+  if (has('normal')) { delete db.salon.special[sheet.d]; save(); close(); render(); toast('Back to the normal hours'); return true; }
+  if (has('rep')) { readBook(); const f = sheet.f; f.rep = +d.rep; if (f.rep && !f.until) f.until = yearEnd(f.date || today()); sheet.warn = ''; sheet.typed = true; again(); return true; }
+  if (has('all')) { readBook(); sheet.f.all = !!d.all; sheet.warn = ''; sheet.typed = true; again(); return true; }
+  if (has('serback')) { open(sheet.from); return true; }
+  if (has('serbook')) { const go = sheet.plan.filter(x => x.on).map(x => x.date), b = sheet.from; if (!go.length) return true; b.go = go; sheet = b; try { saveBook(); } finally { delete b.go; } return true; }
+  if (has('stop')) { open({ k: 'stop', id: d.stop }); return true; }
+  if (has('stopnow')) { const v = V(d.stopnow), l = [v, ...laterOf(v)].filter(untouched), n = C(v.client).name; dropAll(l); save(); close(); render(); toast(`${n}: ${l.length} booking${l.length > 1 ? 's' : ''} taken off`, () => { db.visits.push(...l); save(); render(); }); return true; }
   if (has('vatreg')) { const er = saveSetup(); if (er) return toast(er), true; db.salon.vatReg = !!d.vatreg; save(); const y = scrollY; render(); scrollTo(0, y); return true; }
   if (has('savecash')) { const v = $('kC').value.trim(); if (!v) return toast('Type what you counted'), true; db.cashups[today()] = { counted: num(v), expected: +d.savecash }; save(); open(sheet); toast(cashTxt(db.cashups[today()])); return true; }
   if (has('quick')) { open({ k: 'quick' }); return true; }
@@ -1592,7 +1694,7 @@ const may = n => { const a = db.salon.access[n]; return { all: !db.salon.stylist
 const mine = v => !me || (!v.trade && (may(me).pay || v.stylist === me || v.by === me));
 const sees = v => mine(v) || (!v.trade && isBk(v) && may(me).all);
 const phones = () => !me || may(me).ph;
-const STAFF = ['book', 'visit', 'client', 'cform', 'pick', 'pay', 'inv', 'text', 'extra', 'me'], OWNER = ['quick', 'pg', 'unpay', 'rmtip', 'rmcredit', 'payback', 'dopayback', 'tipout', 'reset', 'resetnow', 'connect', 'kgo', 'unlink', 'show', 'cash', 'exp', 'bill', 'neworder', 'shoppay', 'pack', 'savesalon', 'acc', 'view', 'addpop', 'savepop'];
+const STAFF = ['book', 'series', 'stop', 'visit', 'client', 'cform', 'pick', 'pay', 'inv', 'text', 'extra', 'me'], OWNER = ['wday', 'savewday', 'dayhrs', 'savedayhrs', 'normal', 'quick', 'pg', 'unpay', 'rmtip', 'rmcredit', 'payback', 'dopayback', 'tipout', 'reset', 'resetnow', 'connect', 'kgo', 'unlink', 'show', 'cash', 'exp', 'bill', 'neworder', 'shoppay', 'pack', 'savesalon', 'acc', 'view', 'addpop', 'savepop'];
 const canOpen = s => !me || (STAFF.includes(s.k) && !(s.k === 'client' && C(s.id).trade) && !(s.k === 'cform' && s.trade) && !(['inv', 'extra'].includes(s.k) && V(s.id) && !mine(V(s.id))) && !(s.k === 'book' && s.id && !mine(V(s.id))));
 /* staff never set a price: a service keeps what the owner put on this visit, anything else is the list price */
 const setPrice = (n, v) => { const o = v && v.services.find(x => x.name === n), l = db.services.find(x => x.name === n); return o ? o.price : l ? l.price : 0; };
