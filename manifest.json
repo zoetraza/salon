@@ -1,7 +1,7 @@
 {
- "name": "Zoetra Salon",
- "short_name": "Zoetra Salon",
- "id": "./",
+ "name": "Zoetra Demo",
+ "short_name": "Zoetra Demo",
+ "id": "/salon/",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
