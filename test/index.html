@@ -171,7 +171,7 @@ function sample() {
     services: [['Ladies cut', 320, 45], ['Mens cut', 180, 30], ['Cut and blow-dry', 450, 45], ['Blow-dry', 220, 30], ['Tint and blow-dry', 780, 120, 45, 40], ['Highlights', 1250, 120, 60, 35], ['Balayage', 1450, 150, 75, 40], ['Treatment and blow-dry', 280, 45], ['Smoothing', 1900, 150, 60, 30]].map(([name, price, mins, at, len], i) => ({ id: 's' + i, name, price, mins, wait: len ? [at, len] : null, short: ['Cut', 'Gents', 'Cut, blow', 'Blow', 'Tint', 'Foils', 'Balayage', 'Treat', 'Smooth'][i] })),
     products: [['Repair shampoo', 220, 12, 'Hair care', 'a2', 1], ['Moisture mask', 250, 3, 'Hair care', 'a2', 1], ['Shine oil', 240, 8, 'Hair care', 'a2', 1], ['Heat spray', 195, 6, 'Hair care', 'a2', 0], ['Curl cream', 210, 9, 'Hair care', 'a2', 0], ['Paddle brush', 160, 2, 'Tools', 'a1', 1], ['Travel hairdryer', 890, 4, 'Tools', 'a1', 0], ['Silk scrunchies', 75, 20, 'Gifts', 'a1', 1], ['Fig jam', 60, 7, 'Gifts', 'a1', 0], ['Soy candle', 140, 6, 'Gifts', 'a1', 0]].map(([name, price, stock, cat, acc, fav], i) => ({ id: 'p' + i, name, price, stock, cat, acc, fav: !!fav, ...extra(price, acc, cat) })),
     clients: ['Carla Venter', 'Naledi Mokoena', 'Elsa Brink', 'Priya Naidoo', 'Hanlie Smit', 'Thuli Dube', 'Marie Fourie', 'Aisha Patel', 'Lulu Jacobs', 'Joan Peters', 'Dineo Molefe', 'Tessa Nel', 'Bev Adams', 'Kayla Botha', 'Lindi Khumalo'].map((name, i) => ({ id: 'c' + i, name, phone: '082 000 00' + p2(i + 1), birthday: p2((i * 5) % 12 + 1) + '-' + p2((i * 7) % 27 + 1), note: { 2: 'Sensitive scalp.', 7: 'Allergic to PPD: no permanent tint.', 13: 'Prefers no small talk.' }[i] || '' })),
-    visits: [], lastInv: 0, expenses: [], bills: [], counts: [], cashups: {}, tips: [], credits: []
+    visits: [], lastInv: 0, expenses: [], bills: [], counts: [], cashups: {}, tips: [], credits: [], orders: []
   };
   const T = { 2: [[480, 0, 0, 0], [540, 1, 4, 0], [585, 2, 3, 0], [780, 3, 2, 1], [840, 4, 5, 0], [900, 8, 1, 0]], 3: [[480, 5, 8, 0], [540, 14, 3, 0], [660, 6, 0, 0], [720, 7, 6, 0], [840, 8, 2, 1]], 4: [[480, 9, 0, 0], [540, 10, 8, 0], [660, 11, 2, 1], [720, 12, 3, 0]], 5: [[510, 13, 4, 0], [540, 12, 1, 1], [660, 0, 2, 0], [720, 7, 7, 0], [840, 5, 2, 1]], 6: [[570, 11, 5, 0], [630, 9, 1, 0], [720, 14, 0, 1]] };
   const F = { 4: '6.1 + 6%, 35 min', 5: 'Foils, 9%, 40 min. Toner 9.16', 6: '8.1 + 9%, 35 min. Toner 10.21', 8: 'Keratin, 230 degrees, 6 passes' };
@@ -231,11 +231,12 @@ const KEY = 'zsalontest-2';
 let db, canSave = true;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { canSave = false; }
 if (!db || !db.salon || !db.visits) db = sample(); else if (db.v < 3) db = upgrade(db);
-db.tips = db.tips || []; db.credits = db.credits || []; db.salon.helpers = db.salon.helpers || (db.salon.name === 'Lumen Hair Studio' ? ['Nomsa'] : []);
+const noOrders = !db.orders; db.orders = db.orders || []; db.tips = db.tips || []; db.credits = db.credits || []; db.salon.helpers = db.salon.helpers || (db.salon.name === 'Lumen Hair Studio' ? ['Nomsa'] : []);
 if (db.salon.logo === undefined) db.salon.logo = db.salon.name === 'Lumen Hair Studio' ? 'lumen' : '';
 /* ---------- the salon's Google Sheet: every phone with the key shares one salon ---------- */
-const API = 'https://script.google.com/macros/s/AKfycby4FZ8g58_rZkEe59tEmnvAlZ4siS8LfrQslA79b1efeQv-Remwf8Qn8LcX-K-wIhKXog/exec', K_SYNC = 'zsalontest-sync', LISTS = ['services', 'products', 'clients', 'visits', 'bills', 'expenses', 'credits', 'tips', 'counts'];
+const API = 'https://script.google.com/macros/s/AKfycby4FZ8g58_rZkEe59tEmnvAlZ4siS8LfrQslA79b1efeQv-Remwf8Qn8LcX-K-wIhKXog/exec', K_SYNC = 'zsalontest-sync', LISTS = ['services', 'products', 'clients', 'visits', 'bills', 'expenses', 'credits', 'tips', 'counts', 'orders'];
 let link = null, syncing = false, syncT = null, syncErr = '', waiting = 0; try { link = JSON.parse(localStorage.getItem(K_SYNC)); } catch (e) {}
+if (link && noOrders) link.rev = Math.min(link.rev, 379); /* the first version with online orders: look back to before the shop opened, so no order is missed */
 const keepLink = () => { try { if (link) localStorage.setItem(K_SYNC, JSON.stringify(link)); else localStorage.removeItem(K_SYNC); } catch (e) {} };
 const mark = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + t.length.toString(36); };
 function records(b) {
@@ -388,7 +389,7 @@ function vToday() {
   const rm_ = !me && day === today() ? remDay() : null, toSend = rm_ ? rm_.l.filter(v => !v.sent).length : 0;
   const nudge = toSend ? `<button class="btn line" data-pg="msgs">${toSend} reminder${toSend > 1 ? 's' : ''} to send for ${rm_.d === add(today(), 1) ? 'tomorrow' : esc(dLong(rm_.d))}</button>` : '';
   const ng = gaps(day).length;
-  return head(day === today() ? 'Today' : esc(fmt(day, { weekday: 'long' })), `${esc(dLong(day))} · ${vs.length} booked${ng ? ` · ${ng} open` : ''}${holiday(day) ? ` · ${holiday(day)}` : ''}`) + (day !== today() ? '<button class="btn line" data-today="1">Back to today</button>' : '') + card + nudge + whoChips()
+  return head(day === today() ? 'Today' : esc(fmt(day, { weekday: 'long' })), `${esc(dLong(day))} · ${vs.length} booked${ng ? ` · ${ng} open` : ''}${holiday(day) ? ` · ${holiday(day)}` : ''}`) + (day !== today() ? '<button class="btn line" data-today="1">Back to today</button>' : '') + (!me && nOrd('new') ? `<button class="btn hot" data-pg="orders">${nOrd('new')} new online order${nOrd('new') > 1 ? 's' : ''}</button>` : '') + card + nudge + whoChips()
     + `<section class="card list">${rows || `<p class="mut" style="padding:18px 0;text-align:center">${shut(day) ? 'The salon is closed on this day.' : 'Nothing more on this day.'}</p>`}</section>${me || day < today() ? '' : `<button class="rm" style="color:var(--main);justify-self:center" data-dayhrs="${day}">${shut(day) ? 'Open on this day' : `Open ${hm(hoursOf(day).open)} to ${hm(hoursOf(day).close)}${hoursOf(day).own ? ', only this day' : ''}. Change`}</button>`}<p class="mut" style="text-align:center">${db.private ? link ? 'Saved for every phone that has the salon key.' : 'What you change stays on this device.' : 'Sample salon with made-up clients. What you change stays on this device.'}</p>`;
 }
 const holNote = l => { const h = l.filter(holiday); return h.length ? `<p class="holn">${h.map(d => `<b>${esc(fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }))}</b> ${esc(holiday(d))}`).join('<br>')}</p>` : ''; };
@@ -649,7 +650,7 @@ function match() {
 }
 const zo = () => (history.state && history.state.zo) || 0;
 addEventListener('popstate', () => { clearTimeout(going); going = 0; hpos = zo(); if (hpos < trail.length - 1) goTo(hpos); match(); });
-const alive = s => s.k === 'visit' || s.k === 'inv' ? !!V(s.id) : s.k === 'client' ? db.clients.some(c => c.id === s.id) : s.k === 'seebill' ? db.bills.some(b => b.id === s.id) : true;
+const alive = s => s.k === 'order' ? !!O_(s.id) : s.k === 'visit' || s.k === 'inv' ? !!V(s.id) : s.k === 'client' ? db.clients.some(c => c.id === s.id) : s.k === 'seebill' ? db.bills.some(b => b.id === s.id) : true;
 function goTo(i) {
   const lost = unsaved(); $('toast').hidden = true;
   while (i > 0 && trail[i].sheet && !alive(trail[i].sheet)) i--;
@@ -723,9 +724,95 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => { const k = e.target.dataset.sk; if (k == null || !sheet || sheet.k !== 'series') return; sheet.plan[+k].on = e.target.checked; const l = sheet.plan.filter(x => x.on); $('serN').innerHTML = serTxt(l); $('serB').textContent = `Book ${l.length} time${l.length === 1 ? '' : 's'}`; $('serB').disabled = !l.length; });
 document.addEventListener('input', e => { const i = e.target.id; if (i === 'cq') { cq = e.target.value; $('clist').innerHTML = clientRows(); } if (i === 'q') { q = e.target.value; $('plist').innerHTML = prodRows(); document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', !q && b.dataset.cat === cat)); } if (i === 'bN') bInfo(); if (['bA', 'bL', 'bM', 'bT'].includes(i) && $('bParts')) { readBook(); $('bParts').textContent = parts(sheet.f); } });
 
+/* ---------- online orders ----------
+   The shop drops an order in here. The app checks the number for an earlier paid online order, works out the total and writes the WhatsApp.
+   new -> wait (sent to the client, not paid) -> paid -> done. "no" = could not be supplied, or cancelled. The 10% only counts as used once the order is paid. */
+const PCT = 10, DAYS = 14;
+const G = i => db.products.find(p => p.code === i.c) || {}, gName = i => i.n || G(i).name || i.c;
+function O_(id) { return db.orders.find(o => o.id === id); }
+function nOrd(st) { return db.orders.filter(o => o.st === st).length; }
+function oSub(o) { return r2(o.items.reduce((a, i) => a + i.qty * i.price, 0)); }
+const sqz = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const wasPaid = o => o.st === 'paid' || o.st === 'done';
+function verdict(o) {
+  const n = waNum(o.phone), before = db.orders.filter(x => x.id !== o.id && x.at <= o.at || x.id !== o.id && x.st !== 'new'), same = before.filter(x => waNum(x.phone) === n);
+  const used = same.find(wasPaid), held = same.find(x => x.st === 'wait' && x.off > 0), home = o.addr && before.find(x => wasPaid(x) && x.addr && sqz(x.addr) === sqz(o.addr));
+  if (used) return { ok: false, t: used.off ? '10% already used' : 'Has ordered online before', s: `Order ${used.ref}, paid on ${dShort(used.paidOn)}` };
+  if (held) return { ok: false, t: '10% is on another order', s: `Order ${held.ref} is still waiting for payment` };
+  if (home) return { ok: true, w: 1, t: 'First order from this number', s: `But ${home.name} used the 10% at the same address on ${dShort(home.paidOn)}. You decide.` };
+  return { ok: true, t: 'Qualifies for 10% off', s: 'First online order from this number' };
+}
+const gives = o => o.st !== 'new' ? o.off > 0 : o.give == null ? verdict(o).ok : o.give;
+const offOf = o => o.st !== 'new' ? o.off || 0 : gives(o) ? Math.round(oSub(o) * PCT / 100) : 0;
+const oTot = o => r2(oSub(o) - offOf(o) + o.fee), isLink = o => o.how !== 'EFT';
+const payAcc = o => isLink(o) ? 'a1' : o.acc || 'a1'; /* everything into ABSA, unless she picks the other account for an EFT */
+const oFirst = o => o.name.split(' ')[0], money2 = o => [`Products: ${R(oSub(o))}`, offOf(o) ? `${PCT}% off: -${R(offOf(o))}` : '', o.del ? `Delivery: ${o.fee ? R(o.fee) : 'Free'}` : 'Collect at the salon', `*Total to pay: ${R(oTot(o))}*`].filter(Boolean).join('\n');
+const bye = () => `\n\nCháney, ${db.salon.name}`;
+function oMsg(o) {
+  const v = verdict(o), said = gives(o) ? `Your first online order qualifies for ${PCT}% off.` : v.ok ? '' : `The ${PCT}% off is only for a first online order, so it is not on this one.`;
+  const pay = isLink(o) ? `Pay here: ${o.link || '[your Yoco link]'}` : `Please pay by EFT:\n${acc(payAcc(o)).bank.split(/,\s*/).join('\n')}\nReference: ${o.ref}`;
+  return `Hi ${oFirst(o)}, thank you for your order ${o.ref}! 💜${said ? '\n' + said : ''}\n\n${o.items.map(i => `${i.qty} x ${gName(i)}`).join('\n')}\n\n${money2(o)}\n\n${pay}\n\n${o.del ? `Your order is delivered within 7 to ${DAYS} days of payment.` : 'We will let you know when you can collect it.'}${bye()}`;
+}
+const oNo = o => `Hi ${oFirst(o)}, thank you for your order ${o.ref}.\n\nI am sorry, we don't have everything on it in stock right now, so I can't send it. You have not been charged.\n\nWould you like something else instead?${bye()}`;
+const oPaid = o => `Hi ${oFirst(o)}, we have your payment of ${R(oTot(o))} for order ${o.ref}. Thank you! 💜\n\n${o.del ? `It will be with you by ${dLong(add(o.paidOn, DAYS))}.` : 'We will let you know when you can collect it.'}${bye()}`;
+const oSend = (o, act, label, txt) => `<a class="btn wide" style="background:#1B7F43;margin-top:12px;display:grid;place-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(txt)}" data-osend="${act}|${o.id}">${label}</a>`;
+const bold = t => esc(t).replace(/\*(.+?)\*/g, '<b>$1</b>');
+const bubble = t => `<p style="white-space:pre-wrap;overflow-wrap:anywhere;background:#DDF5D5;color:#10240d;border-radius:4px 18px 18px 18px;padding:12px 15px;font-size:15px;margin-top:6px" id="oM">${bold(t)}</p>`;
+function vOrders() {
+  const l = [...db.orders].sort((a, b) => b.at - a.at), g = (st, t, none) => { const x = l.filter(o => st.includes(o.st)); return x.length || none ? `<h2 style="margin-top:6px">${t}</h2><section class="card list">${x.map(o => { const v = verdict(o); return `<button class="item" data-order="${o.id}" style="grid-template-columns:minmax(0,1fr) auto"><span><b>${esc(o.name)}</b><small>${esc(o.ref)}, ${dShort(iso(new Date(o.at)))}</small>${o.st === 'new' ? `<small class="${v.ok && !v.w ? '' : 'w'}">${v.t}</small>` : o.st === 'paid' ? `<small>${o.del ? 'Deliver' : 'Ready'} by ${dShort(add(o.paidOn, DAYS))}</small>` : o.st === 'no' ? '<small>Not going ahead</small>' : ''}</span><span class="tag ${o.st === 'new' ? 'owe' : ''}">${R(oTot(o))}</span></button>`; }).join('') || `<p class="mut" style="padding:18px 0;text-align:center">${none}</p>`}</section>` : ''; };
+  return back('Online orders') + g(['new'], 'New', 'No new orders.') + g(['wait'], 'Waiting for payment') + g(['paid'], 'Paid, to send') + g(['done', 'no'], 'Finished');
+}
+SH.order = s => {
+  const o = O_(s.id), v = verdict(o), nw = o.st === 'new', a2 = r2(o.items.filter(i => (G(i).acc || 'a1') === 'a2').reduce((a, i) => a + i.qty * i.price, 0) * (1 - offOf(o) / oSub(o)));
+  const top = `${top_(esc(o.name))}<p class="mut" style="margin:4px 0 14px">${esc(o.ref)}, ${esc(o.phone)}<br>${o.del ? 'Deliver to ' + esc(o.addr) : 'Collects at the salon'}<br>Pays by ${isLink(o) ? 'payment link' : 'EFT'}</p>`;
+  const check = nw ? `<div style="border-radius:18px;padding:13px 16px;margin-bottom:12px;${v.ok && !v.w ? 'background:#DDF3E4;color:#0F4A26' : 'background:var(--soft);color:#5E1B0A'}"><b style="font:700 20px/1.2 var(--h)">${v.t}</b><span style="display:block;font-size:15px">${esc(v.s)}</span></div><div class="two" style="margin-bottom:12px"><button class="chip" data-ogive="1" ${press(gives(o), true)}>Give 10% off</button><button class="chip" data-ogive="0" ${press(gives(o), false)}>No discount</button></div>` : '';
+  const goods = o.items.map(i => { const p = G(i), few = nw && p && p.stock != null && p.stock < i.qty; return `<div class="ln"><span>${i.qty} × ${esc(gName(i))}${nw && !p.id ? '<small style="display:block;color:var(--warn);font-weight:700">Not on your product list</small>' : nw && p.price !== i.price ? `<small style="display:block;color:var(--warn);font-weight:700">Your price in the app is ${R(p.price)}</small>` : ''}${few ? `<small style="display:block;color:var(--warn);font-weight:700">Only ${p.stock} on the shelf</small>` : ''}</span><span>${R(i.qty * i.price)}</span></div>`; }).join('');
+  const sums = `${offOf(o) ? `<div class="ln"><span>First online order, ${PCT}% off</span><span>-${R(offOf(o))}</span></div>` : ''}<div class="ln"><span>${o.del ? 'Delivery' : 'Collection'}</span><span>${o.fee ? R(o.fee) : 'Free'}${nw && o.del && !o.fee && oSub(o) < db.salon.freeOver ? '<small style="display:block;color:var(--warn)">Should not be free</small>' : ''}</span></div><div class="ln" style="align-items:center"><span><b>Total to pay</b></span><span class="sum">${R(oTot(o))}</span></div>`;
+  const split = a2 > 0 && a2 < oTot(o) || (a2 > 0 && payAcc(o) === 'a1') ? `<p class="mut" style="margin:8px 0">${R(a2)} of this belongs to ${esc(acc('a2').name)} (Capitec)${payAcc(o) === 'a1' ? ', but it is paid into ABSA' : ''}.</p>` : '';
+  let act = '';
+  if (nw) act = `${isLink(o) ? `<h3 style="margin-top:18px">Payment link</h3><p class="mut" style="margin-top:4px">Make a link for <b>${R(oTot(o))}</b> in the Yoco app, copy it and paste it here.</p><label for="oL">Yoco link</label><input id="oL" inputmode="url" autocomplete="off" placeholder="https://" value="${esc(o.link || '')}">` : `<h3 style="margin-top:18px">EFT into</h3><div class="chips" style="margin-top:8px">${db.salon.accounts.map(a => `<button class="chip" data-oacc="${a.id}" ${press(payAcc(o), a.id)}>${esc(a.name)}, ${esc(a.bank.split(/[ ,]/)[0])}</button>`).join('')}</div>`}
+    <h3 style="margin-top:18px">Your message to ${esc(oFirst(o))}</h3>${bubble(oMsg(o))}<p id="fw" class="note" style="margin-top:12px" hidden></p><div id="oB">${oSend(o, 'wait', 'Accept and send on WhatsApp', oMsg(o))}</div><button class="rm" style="margin-top:8px" data-ono="${o.id}">Can’t supply this order</button>`;
+  if (o.st === 'wait') act = `${split}<p class="note" style="margin-top:12px">Waiting for payment. ${isLink(o) ? 'Yoco tells you when the link is paid.' : 'Check the money is in the bank first.'}</p><button class="btn hot wide" style="margin-top:12px" data-opaid="${o.id}">Money is in, mark as paid</button>${oSend(o, 'again', 'Send the message again', oMsg(o))}<button class="rm" style="margin-top:8px" data-ocancel="${o.id}">Cancel this order</button>`;
+  if (o.st === 'paid') act = `${split}<div class="crbox"><b>Paid on ${dShort(o.paidOn)}</b><br>${o.del ? 'Must be delivered' : 'Must be ready'} by ${esc(dLong(add(o.paidOn, DAYS)))}</div><h3 style="margin-top:18px">Tell ${esc(oFirst(o))}</h3>${bubble(oPaid(o))}${oSend(o, 'thanks', o.told ? 'Send again' : 'Send on WhatsApp', oPaid(o))}<button class="btn hot wide" style="margin-top:12px" data-odone="${o.id}">${o.del ? 'Parcel is sent' : 'Client has collected'}</button><button class="rm" style="margin-top:8px;color:var(--main)" data-visit="${o.visit}">See the sale</button>`;
+  if (o.st === 'done') act = `${split}<div class="crbox"><b>Finished</b><br>Paid on ${dShort(o.paidOn)}${o.off ? ', with the 10% off' : ''}</div>`;
+  if (o.st === 'no') act = `<p class="note" style="margin-top:12px">Not going ahead. ${o.off ? 'The 10% was not used up.' : ''}</p>`;
+  if (s.no) act = `<h3 style="margin-top:18px">Tell ${esc(oFirst(o))}</h3>${bubble(oNo(o))}${oSend(o, 'no', 'Send and close the order', oNo(o))}<button class="btn line wide" style="margin-top:10px" data-order="${o.id}">Go back</button>`;
+  return top + (s.no ? '' : check) + goods + sums + act;
+};
+function linkOk() { const o = O_(sheet.id); if (!isLink(o) || o.st !== 'new') return true; o.link = $('oL').value.trim(); if (/^https:\/\/\S+\.\S+$/.test(o.link)) return true; say('Paste the Yoco payment link first. It starts with https://'); return false; }
+/* paid: one sale on the client's card. The 10% is taken off each product, so every account gets its own share */
+function orderPaid(o) {
+  const nm = o.name.toLowerCase(); let c = people().find(x => waNum(x.phone) && waNum(x.phone) === waNum(o.phone)) || people().find(x => x.name.toLowerCase() === nm && !waNum(x.phone)), made = !c; if (c && !waNum(c.phone)) c.phone = o.phone; if (!c) { c = { id: 'c' + uid(), name: db.clients.some(x => x.name.toLowerCase() === nm) ? o.name + ' (online)' : o.name, phone: o.phone, birthday: '', note: '', address: o.addr }; db.clients.push(c); }
+  const sub = oSub(o), want = r2(sub - o.off); let run = 0;
+  const items = o.items.map((i, n) => { const t = n === o.items.length - 1 ? r2(want - run) : r2(i.qty * i.price * want / sub), p = G(i); run = r2(run + t); move(P(p.id), -i.qty); return { pid: p.id || '', name: gName(i) + (o.off ? ` (${PCT}% off)` : ''), qty: i.qty, price: t / i.qty, acc: p.acc || 'a1', cost: p.cost || 0 }; });
+  if (o.fee) items.push({ pid: '', name: 'Delivery', qty: 1, price: o.fee, acc: payAcc(o), cost: 0, fee: true });
+  const v = { id: 'v' + uid(), date: today(), start: null, mins: 0, client: c.id, stylist: '', services: [], items, pays: [{ amt: oTot(o), how: isLink(o) ? 'Payment link' : 'EFT', date: today() }], formula: '', note: 'Online order ' + o.ref };
+  db.visits.push(v); Object.assign(o, { st: 'paid', paidOn: today(), visit: v.id });
+  return () => { db.visits = db.visits.filter(x => x.id !== v.id); items.forEach(i => move(P(i.pid), i.qty)); if (made && !db.visits.some(x => x.client === c.id)) db.clients = db.clients.filter(x => x.id !== c.id); o.st = 'wait'; delete o.paidOn; delete o.visit; save(); if (sheet) open({ k: 'order', id: o.id }); else render(); };
+}
+function moved(o, act) {
+  if (act === 'wait' && o.st === 'new') { o.off = offOf(o); o.st = 'wait'; } if (act === 'no') { o.off = 0; o.st = 'no'; } if (act === 'thanks') o.told = 1; save();
+  const m = { wait: 'Sent. Now waiting for payment', no: 'Client told, order closed', again: 'Sent again', thanks: 'Client told' }[act]; if (act === 'no') close(); else open({ k: 'order', id: o.id }); toast(m);
+}
+function ordTap(b, d) {
+  const has = k => k in d, o = sheet && sheet.k === 'order' ? O_(sheet.id) : null;
+  if (has('order')) { open({ k: 'order', id: d.order }); return true; }
+  if (!o) return false; const y = $('sheet').scrollTop, again_ = () => { if ($('oL')) o.link = $('oL').value.trim(); save(); open(sheet); $('sheet').scrollTop = y; };
+  if (has('ogive')) { o.give = d.ogive === '1'; again_(); return true; }
+  if (has('oacc')) { o.acc = d.oacc; again_(); return true; }
+  if (has('ono')) { open({ k: 'order', id: o.id, no: 1 }); return true; }
+  if (has('opaid')) { if (o.st !== 'wait') return true; const undo = orderPaid(o); save(); open({ k: 'order', id: o.id }); toast('Paid. The sale and the stock are saved', undo); return true; }
+  if (has('ocancel')) { const was = o.st; o.st = 'no'; save(); close(); toast('Order cancelled', () => { o.st = was; save(); render(); }); return true; }
+  if (has('odone')) { o.st = 'done'; save(); close(); toast('Order finished', () => { o.st = 'paid'; save(); render(); }); return true; }
+  return false;
+}
+document.addEventListener('click', e => { const a = e.target.closest('a[data-osend]'); if (!a || !sheet) return; const [act, id] = a.dataset.osend.split('|'), o = O_(id); if (act === 'wait' && !linkOk()) return e.preventDefault(); setTimeout(() => moved(o, act), 300); });
+document.addEventListener('input', e => { if (e.target.id !== 'oL' || !sheet) return; const o = O_(sheet.id); o.link = e.target.value.trim(); $('fw').hidden = true; $('oM').innerHTML = bold(oMsg(o)); $('oB').innerHTML = oSend(o, 'wait', 'Accept and send on WhatsApp', oMsg(o)); });
+
 /* ---------- the business side ---------- */
 /* a salon file holds real clients: it is read here on this device and goes nowhere else */
 function goodFile(o) {
+  if (o && o.db && !Array.isArray(o.db.orders)) o.db.orders = [];
   const b = o && o.app === 'zoetra-salon' && o.db, id = l => Array.isArray(l) && l.every(x => x && /^[\w-]{1,60}$/.test(x.id)), day_ = x => /^\d{4}-\d\d-\d\d$/.test(x.date);
   return !!b && b.v === 3 && b.salon && /^#[0-9a-f]{6}$/i.test(b.salon.colour) && ['services', 'products', 'clients', 'visits', 'bills', 'expenses', 'credits', 'tips'].every(k => id(b[k])) && Array.isArray(b.counts) && b.visits.every(v => day_(v) && Array.isArray(v.services) && Array.isArray(v.items) && Array.isArray(v.pays)) && b.salon.accounts.every(a => /^[\w-]+$/.test(a.id)) ? b : null;
 }
@@ -763,11 +850,11 @@ const back = (t, btn) => `<div class="row"><div class="row" style="justify-conte
 const lock = '<section class="card" style="text-align:center;padding:30px 20px"><h2>Money is private</h2><p class="mut" style="margin:8px 0 16px">Figures stay hidden so clients can’t read them over your shoulder. They hide again when you leave this page, or after 3 minutes.</p><button class="btn hot" data-show="1">Show figures</button></section>';
 
 function vBiz() {
-  if (pg) return { money: vMoney, bills: vBills, stock: vStock, trade: vTrade, msgs: vMsgs, setup: vSetup, tips: vTips, credit: vCredit, staff: vStaff }[pg]();
+  if (pg) return { money: vMoney, bills: vBills, stock: vStock, trade: vTrade, orders: vOrders, msgs: vMsgs, setup: vSetup, tips: vTips, credit: vCredit, staff: vStaff }[pg]();
   const m = today().slice(0, 7), i = sumBy(moneyIn(inM(m)), x => x.amt), o = sumBy(moneyOut(inM(m)), x => x.amt), ob = openBills(), old = ob.filter(b => age(b) > 30).length, low = db.products.filter(p => p.stock != null && p.stock < 4).length, ow = db.visits.filter(late), rem = remDay(), nr = rem ? rem.l.filter(v => !v.sent).length : 0, bd = bdays().filter(c => c.bsent !== today().slice(0, 4)).length, so = sumBy(ow.filter(v => v.trade), owes), tile = (p, t, s, w) => `<button class="tile" data-pg="${p}"><b>${t}</b><small class="${w ? 'w' : ''}">${s}</small></button>`;
   return `<h1>Business</h1><button class="next" data-pg="money" style="text-align:left"><span class="when">${mName(m, { month: 'long' })}, money in less money out</span><span class="big">${show ? R(i - o) : 'R • • •'}</span><span class="row" style="flex-wrap:wrap"><span>In ${show ? R(i) : '• • •'}</span><span>Out ${show ? R(o) : '• • •'}</span><span style="color:#FFB59E;font-weight:700">Open money</span></span></button>
   <div class="two"><button class="btn line" data-exp="1">Add expense</button><button class="btn line" data-bill="1">Supplier invoice</button></div>
-  <div class="tiles">${tile('bills', 'Supplier invoices', ob.length ? `${ob.length} to pay${old ? `, ${old} over 30 days` : ''}` : 'All paid', old)}${tile('stock', 'Stock and prices', low ? `${low} running low` : 'Shelf looks good', low)}${tile('msgs', 'Reminders', `${nr ? nr + ' to send' : 'All sent'}${bd ? `, ${bd} birthday${bd > 1 ? 's' : ''}` : ''}`)}${tile('trade', 'Wholesale', shops().length ? `${shops().length} salon${shops().length > 1 ? 's' : ''}${so ? ', money owed' : ''}` : 'Sell to other salons', so)}${tile('tips', 'Tips', tipsOpen().length ? `${R(tipSum(tipsOpen()))} to hand out` : 'All handed out')}${tile('credit', 'Client credit', held().length ? `${R(held().reduce((a, x) => a + x[1], 0))} held` : 'None now')}${tile('staff', 'Staff', 'Choose what they see')}${tile('setup', 'Your salon', 'Name, colours, accounts')}<button class="tile" data-cash="1"><b>Cash-up</b><small>${db.cashups[today()] ? 'Done today' : 'Count the till'}</small></button></div>
+  <div class="tiles">${tile('orders', 'Online orders', nOrd('new') ? `${nOrd('new')} new` : nOrd('wait') ? `${nOrd('wait')} waiting for payment` : 'Nothing new', nOrd('new'))}${tile('bills', 'Supplier invoices', ob.length ? `${ob.length} to pay${old ? `, ${old} over 30 days` : ''}` : 'All paid', old)}${tile('stock', 'Stock and prices', low ? `${low} running low` : 'Shelf looks good', low)}${tile('msgs', 'Reminders', `${nr ? nr + ' to send' : 'All sent'}${bd ? `, ${bd} birthday${bd > 1 ? 's' : ''}` : ''}`)}${tile('trade', 'Wholesale', shops().length ? `${shops().length} salon${shops().length > 1 ? 's' : ''}${so ? ', money owed' : ''}` : 'Sell to other salons', so)}${tile('tips', 'Tips', tipsOpen().length ? `${R(tipSum(tipsOpen()))} to hand out` : 'All handed out')}${tile('credit', 'Client credit', held().length ? `${R(held().reduce((a, x) => a + x[1], 0))} held` : 'None now')}${tile('staff', 'Staff', 'Choose what they see')}${tile('setup', 'Your salon', 'Name, colours, accounts')}<button class="tile" data-cash="1"><b>Cash-up</b><small>${db.cashups[today()] ? 'Done today' : 'Count the till'}</small></button></div>
   <section class="card"><h2>Clients who owe</h2>${ow.filter(v => !v.trade).sort((a, b) => a.date.localeCompare(b.date)).map(v => `<button class="ln" style="width:100%;text-align:left" data-visit="${v.id}"><span>${esc(C(v.client).name)}, ${dShort(v.date)}</span><span>${R(owes(v))}</span></button>`).join('') || '<p class="mut" style="margin-top:8px">Everyone is paid up.</p>'}</section>`;
 }
 
@@ -1234,6 +1321,7 @@ const shelf = (items, k) => items.forEach(i => { const p = P(i.pid); if (p && (p
 /* taps on the business pages; true when handled */
 function bizTap(b, d) {
   const has = k => k in d;
+  if (ordTap(b, d)) return true;
   if (has('pg')) { pg = d.pg; tab = 'more'; picked.clear(); if ($('sheet').open) close(); render(); scrollTo(0, 0); return true; }
   if (has('mon')) { mon = moveM(mon, +d.mon); render(); return true; }
   if (has('exp')) { open({ k: 'exp', id: d.exp === '1' ? '' : d.exp }); return true; }
